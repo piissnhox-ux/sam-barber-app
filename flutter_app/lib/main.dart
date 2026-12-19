@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -328,6 +329,50 @@ class _AdminShellPageState extends State<AdminShellPage> {
       _seenIds.remove(id);
     });
     await FirestoreApi.deleteAppointment(id);
+  }
+
+  Future<int?> _pickHourWheel(int currentHour) async {
+    int selected = currentHour.clamp(6, 23);
+    final ctrl = FixedExtentScrollController(initialItem: selected - 6);
+    String fmt(int h) {
+      final hr = h > 12 ? h - 12 : (h == 0 ? 12 : h);
+      return '$hr:00 ${h >= 12 ? "PM" : "AM"}';
+    }
+    return showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (ctx) => SizedBox(
+        height: 270,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                  const Text('Select Hour', style: TextStyle(fontWeight: FontWeight.w800, color: kNavy)),
+                  TextButton(onPressed: () => Navigator.pop(ctx, selected), child: const Text('Done', style: TextStyle(fontWeight: FontWeight.w800, color: kRed))),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: CupertinoPicker(
+                scrollController: ctrl,
+                itemExtent: 40,
+                onSelectedItemChanged: (idx) => selected = 6 + idx,
+                children: List.generate(
+                  18,
+                  (idx) => Center(child: Text(fmt(6 + idx), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: kNavy))),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _tryBiometricUnlock() async {
@@ -1287,18 +1332,18 @@ class _AdminShellPageState extends State<AdminShellPage> {
                         if (!closed) ...[
                           TextButton(
                             onPressed: () async {
-                              final picked = await showTimePicker(context: context, initialTime: TimeOfDay(hour: openH, minute: 0));
-                              if (picked != null) setState(() => h['open'] = picked.hour);
+                              final picked = await _pickHourWheel(openH);
+                              if (picked != null) setState(() => h['open'] = picked);
                             },
-                            child: Text('${openH.toString().padLeft(2, '0')}:00'),
+                            child: Text('${openH > 12 ? openH - 12 : openH}:00 ${openH >= 12 ? "PM" : "AM"}'),
                           ),
                           const Text('–'),
                           TextButton(
                             onPressed: () async {
-                              final picked = await showTimePicker(context: context, initialTime: TimeOfDay(hour: closeH, minute: 0));
-                              if (picked != null) setState(() => h['close'] = picked.hour);
+                              final picked = await _pickHourWheel(closeH);
+                              if (picked != null) setState(() => h['close'] = picked);
                             },
-                            child: Text('${closeH.toString().padLeft(2, '0')}:00'),
+                            child: Text('${closeH > 12 ? closeH - 12 : closeH}:00 ${closeH >= 12 ? "PM" : "AM"}'),
                           ),
                         ] else
                           const Text('Closed', style: TextStyle(color: kRed, fontWeight: FontWeight.w700)),
