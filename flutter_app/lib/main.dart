@@ -75,7 +75,7 @@ Map<String, dynamic> _defaultConfig() => {
       'barbers': ['Sam (Master Barber)', 'Station 2 Barber', 'Station 3 Barber'],
       'promoEnabled': true,
       'promoAmount': 10,
-      'promoText': '🎉 Grand Opening Special — $10 Off for Haircut',
+      'promoText': '🎉 Grand Opening Special — \$10 Off for Haircut',
       'hours': [
         {'day': 0, 'label': 'Sunday', 'closed': false, 'open': 10, 'close': 17},
         {'day': 1, 'label': 'Monday', 'closed': true, 'open': 10, 'close': 18},
