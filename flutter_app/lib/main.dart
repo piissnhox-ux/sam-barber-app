@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/cupertino.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -98,6 +100,18 @@ Map<String, dynamic> _defaultConfig() => {
         {'id': 'wash', 'name': 'Hair Wash', 'price': 5, 'duration': '10 min', 'isHaircut': false},
         {'id': 'color', 'name': 'Men Colors', 'price': 40, 'duration': '45 min', 'isHaircut': false},
       ],
+      'images': {
+        'logo': 'assets/logo.png',
+        'banner': 'assets/banner.png',
+        'exterior': 'assets/exterior.png',
+        'interior1': 'assets/interior-1.png',
+        'interior2': 'assets/interior-2.png',
+        'interior3': 'assets/interior-3.png',
+      },
+      'security': {
+        'lockEnabled': true,
+        'pin': '1234',
+      },
     };
 
 class AdminShellPage extends StatefulWidget {
@@ -185,7 +199,15 @@ class _AdminShellPageState extends State<AdminShellPage> {
   Future<void> _refreshAll() async {
     final cfg = await FirestoreApi.fetchShopConfig();
     if (cfg != null && mounted) {
-      setState(() => _config = {..._defaultConfig(), ...cfg});
+      setState(() {
+        _config = {..._defaultConfig(), ...cfg};
+        final sec = _config['security'];
+        if (sec is Map) {
+          _lockEnabled = sec['lockEnabled'] != false;
+          final p = (sec['pin'] ?? '').toString().trim();
+          if (p.isNotEmpty) _pinCode = p;
+        }
+      });
     }
     await _pollBookings();
   }
@@ -1199,33 +1221,48 @@ class _AdminShellPageState extends State<AdminShellPage> {
 
     final svcs = List<Map<String, dynamic>>.from((_config['services'] as List?) ?? []);
     final hours = List<Map<String, dynamic>>.from((_config['hours'] as List?) ?? []);
+    final barbers = List<String>.from((_config['barbers'] as List?) ?? []);
+    final images = Map<String, dynamic>.from((_config['images'] as Map?) ?? {});
+    final imgKeys = [
+      {'key': 'logo', 'label': 'Shop Logo (Round)'},
+      {'key': 'banner', 'label': 'Hero Banner / Promo'},
+      {'key': 'exterior', 'label': 'Storefront Exterior'},
+      {'key': 'interior1', 'label': 'Shop Interior 1'},
+      {'key': 'interior2', 'label': 'Shop Interior 2'},
+      {'key': 'interior3', 'label': 'Shop Interior 3'},
+    ];
 
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
-        Row(
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            const Expanded(
-              child: Text('WEBSITE & SHOP SETTINGS', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: kNavy)),
-            ),
+            const Text('WEBSITE & SHOP SETTINGS', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: kNavy)),
             OutlinedButton(
               onPressed: () => launchUrl(Uri.parse('https://sam-barber-shop-ca.web.app'), mode: LaunchMode.externalApplication),
               child: const Text('Customer View'),
             ),
-            const SizedBox(width: 8),
+            OutlinedButton(
+              onPressed: () => setState(() => _settingsUnlocked = false),
+              child: const Text('🔒 Lock'),
+            ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: kRed, foregroundColor: Colors.white),
               onPressed: () async {
                 final clean = Map<String, dynamic>.from(_config);
+                clean['security'] = {'lockEnabled': _lockEnabled, 'pin': _pinCode};
                 clean['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
                 final ok = await FirestoreApi.saveShopConfig(clean);
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(ok ? 'Saved to cloud!' : 'Save failed, check connection.')),
+                    SnackBar(content: Text(ok ? 'Saved all settings to cloud!' : 'Save failed, check connection.')),
                   );
                 }
               },
-              child: const Text('Save'),
+              child: const Text('Save All Changes'),
             ),
           ],
         ),
@@ -1298,6 +1335,13 @@ class _AdminShellPageState extends State<AdminShellPage> {
                               }),
                             ),
                           ],
+                        ),
+                        CheckboxListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          value: s['isHaircut'] == true,
+                          title: const Text('Eligible for Haircut Promo Discount', style: TextStyle(fontSize: 12)),
+                          onChanged: (v) => setState(() => s['isHaircut'] = v ?? false),
                         ),
                       ],
                     ),
@@ -1385,6 +1429,201 @@ class _AdminShellPageState extends State<AdminShellPage> {
             ),
           ),
         ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('SHOP INFO, CONTACT & LINKS', style: TextStyle(fontWeight: FontWeight.w800, color: kNavy)),
+                const SizedBox(height: 8),
+                TextFormField(initialValue: (_config['shopName'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Shop Name', isDense: true), onChanged: (v) => _config['shopName'] = v),
+                const SizedBox(height: 8),
+                TextFormField(initialValue: (_config['phone'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Phone Number', isDense: true), onChanged: (v) => _config['phone'] = v),
+                const SizedBox(height: 8),
+                TextFormField(initialValue: (_config['email'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Email', isDense: true), onChanged: (v) => _config['email'] = v),
+                const SizedBox(height: 8),
+                TextFormField(initialValue: (_config['address'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Address', isDense: true), onChanged: (v) => _config['address'] = v),
+                const SizedBox(height: 8),
+                TextFormField(initialValue: (_config['mapsUrl'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Google Maps Link', isDense: true), onChanged: (v) => _config['mapsUrl'] = v),
+                const SizedBox(height: 8),
+                TextFormField(initialValue: (_config['facebookUrl'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Facebook Link', isDense: true), onChanged: (v) => _config['facebookUrl'] = v),
+                const SizedBox(height: 8),
+                TextFormField(
+                  initialValue: ((_config['payments'] as List?) ?? []).join(', '),
+                  decoration: const InputDecoration(labelText: 'Payment Methods (comma separated)', isDense: true),
+                  onChanged: (v) => _config['payments'] = v.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList(),
+                ),
+                const SizedBox(height: 8),
+                TextFormField(initialValue: (_config['webhookUrl'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Apps Script Webhook URL', isDense: true), onChanged: (v) => _config['webhookUrl'] = v),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Auto Email & Google Calendar'),
+                  value: _config['webhookEnabled'] == true,
+                  onChanged: (v) => setState(() => _config['webhookEnabled'] = v),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('PROMOTION SETTINGS', style: TextStyle(fontWeight: FontWeight.w800, color: kNavy)),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Show Promo on Customer Web'),
+                  value: _config['promoEnabled'] == true,
+                  onChanged: (v) => setState(() => _config['promoEnabled'] = v),
+                ),
+                TextFormField(
+                  initialValue: (_config['promoAmount'] ?? 10).toString(),
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Haircut Discount (\$)', isDense: true),
+                  onChanged: (v) => _config['promoAmount'] = int.tryParse(v) ?? 0,
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  initialValue: (_config['promoText'] ?? '').toString(),
+                  decoration: const InputDecoration(labelText: 'Promo Banner Text', isDense: true),
+                  onChanged: (v) => _config['promoText'] = v,
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(child: Text('BARBERS & STATIONS', style: TextStyle(fontWeight: FontWeight.w800, color: kNavy))),
+                    TextButton(
+                      onPressed: () => setState(() {
+                        barbers.add('Barber ${barbers.length + 1}');
+                        _config['barbers'] = barbers;
+                      }),
+                      child: const Text('+ Add Barber'),
+                    ),
+                  ],
+                ),
+                ...List.generate(barbers.length, (i) => Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        initialValue: barbers[i],
+                        decoration: InputDecoration(labelText: 'Barber ${i + 1}', isDense: true),
+                        onChanged: (v) { barbers[i] = v; _config['barbers'] = barbers; },
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, color: kRed),
+                      onPressed: barbers.length <= 1 ? null : () => setState(() { barbers.removeAt(i); _config['barbers'] = barbers; }),
+                    ),
+                  ],
+                )),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('WEBSITE IMAGES', style: TextStyle(fontWeight: FontWeight.w800, color: kNavy)),
+                const SizedBox(height: 8),
+                ...imgKeys.map((item) {
+                  final k = item['key']!;
+                  final val = (images[k] ?? '').toString();
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: const Color(0xFFFAF9F6), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFE2DED6))),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(item['label']!, style: const TextStyle(fontWeight: FontWeight.w700, color: kNavy)),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                key: ValueKey('img_${k}_${val.length}'),
+                                initialValue: val.startsWith('data:') ? '(Uploaded Image)' : val,
+                                decoration: const InputDecoration(labelText: 'Image URL', isDense: true),
+                                onChanged: (v) {
+                                  if (!v.startsWith('(Uploaded')) {
+                                    images[k] = v;
+                                    _config['images'] = images;
+                                  }
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton.icon(
+                              icon: const Icon(Icons.photo_library, size: 16),
+                              label: const Text('Upload'),
+                              onPressed: () async {
+                                try {
+                                  final picker = ImagePicker();
+                                  final picked = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1080, imageQuality: 82);
+                                  if (picked != null) {
+                                    final bytes = await picked.readAsBytes();
+                                    final b64 = base64Encode(bytes);
+                                    setState(() {
+                                      images[k] = 'data:image/jpeg;base64,$b64';
+                                      _config['images'] = images;
+                                    });
+                                  }
+                                } catch (_) {}
+                              },
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('DEVICE SECURITY & PASSCODE', style: TextStyle(fontWeight: FontWeight.w800, color: kNavy)),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Require Face ID / Passcode on Settings'),
+                  value: _lockEnabled,
+                  onChanged: (v) => setState(() => _lockEnabled = v),
+                ),
+                TextFormField(
+                  initialValue: _pinCode,
+                  decoration: const InputDecoration(labelText: 'Settings Passcode / Password', isDense: true),
+                  onChanged: (v) => _pinCode = v.trim().isEmpty ? '1234' : v.trim(),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 30),
       ],
     );
   }

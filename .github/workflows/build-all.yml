@@ -124,6 +124,7 @@ jobs:
                   pl = plistlib.load(f)
               pl["CFBundleDisplayName"] = "Sam Barber"
               pl["NSFaceIDUsageDescription"] = "Use Face ID to unlock Sam Barber Shop settings."
+              pl["NSPhotoLibraryUsageDescription"] = "Choose shop photos from your library to update Sam Barber website."
               pl["UIBackgroundModes"] = list(dict.fromkeys(pl.get("UIBackgroundModes", []) + ["audio"]))
               with ip.open("wb") as f:
                   plistlib.dump(pl, f)
