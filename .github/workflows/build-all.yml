@@ -29,6 +29,17 @@ jobs:
           from pathlib import Path
           import re
 
+          for sname in ("android/settings.gradle.kts", "android/settings.gradle"):
+              sp = Path(sname)
+              if sp.exists():
+                  stxt = sp.read_text()
+                  stxt = re.sub(
+                      r'(org\.jetbrains\.kotlin\.android["\']?\s*\)?\s*version\s*["\'])[^"\']+(["\'])',
+                      r'\g<1>2.2.20\g<2>',
+                      stxt,
+                  )
+                  sp.write_text(stxt)
+
           for gname in ("android/settings.gradle.kts", "android/build.gradle.kts"):
               gp = Path(gname)
               if gp.exists():
