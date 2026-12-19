@@ -1018,16 +1018,9 @@ class _AdminShellPageState extends State<AdminShellPage> {
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Dismissible(
+      child: _SwipeToClearCard(
         key: ValueKey('bk_$id'),
-        direction: DismissDirection.endToStart,
-        background: Container(
-          alignment: Alignment.centerRight,
-          padding: const EdgeInsets.only(right: 20),
-          decoration: BoxDecoration(color: kRed, borderRadius: BorderRadius.circular(12)),
-          child: const Text('Clear', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
-        ),
-        onDismissed: (_) => _deleteBooking(id),
+        onClear: () => _deleteBooking(id),
         child: InkWell(
           onTap: () => _openEditModal(b),
           borderRadius: BorderRadius.circular(12),
@@ -1348,6 +1341,64 @@ class _AdminShellPageState extends State<AdminShellPage> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _SwipeToClearCard extends StatefulWidget {
+  final Widget child;
+  final VoidCallback onClear;
+  const _SwipeToClearCard({super.key, required this.child, required this.onClear});
+
+  @override
+  State<_SwipeToClearCard> createState() => _SwipeToClearCardState();
+}
+
+class _SwipeToClearCardState extends State<_SwipeToClearCard> {
+  double _offset = 0;
+  static const double _revealWidth = 84;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: Container(
+              color: kRed,
+              alignment: Alignment.centerRight,
+              child: SizedBox(
+                width: _revealWidth,
+                height: double.infinity,
+                child: TextButton(
+                  onPressed: widget.onClear,
+                  child: const Text('Clear', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                ),
+              ),
+            ),
+          ),
+          GestureDetector(
+            onHorizontalDragUpdate: (d) {
+              setState(() {
+                _offset = (_offset + d.delta.dx).clamp(-_revealWidth, 0.0);
+              });
+            },
+            onHorizontalDragEnd: (_) {
+              setState(() {
+                _offset = _offset < -_revealWidth * 0.4 ? -_revealWidth : 0.0;
+              });
+            },
+            onTap: _offset < 0 ? () => setState(() => _offset = 0.0) : null,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              curve: Curves.easeOut,
+              transform: Matrix4.translationValues(_offset, 0, 0),
+              child: widget.child,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
