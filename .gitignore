@@ -1,0 +1,5 @@
+windows_dist/
+**/bin/
+**/obj/
+.dart_tool/
+build/
