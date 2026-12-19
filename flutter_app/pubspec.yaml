@@ -1,7 +1,7 @@
 name: sam_barber_admin
-description: Sam Barber Shop Admin & Notifications (iOS & Android)
+description: Sam Barber Shop Native Admin App (iOS & Android)
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.0+2
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -9,7 +9,6 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  webview_flutter: ^4.10.0
   flutter_tts: ^4.2.2
   flutter_local_notifications: ^18.0.1
   local_auth: ^2.3.0

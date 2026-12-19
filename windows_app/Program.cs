@@ -42,7 +42,7 @@ internal sealed class MainForm : Form
 
     public MainForm(bool testPopup)
     {
-        Text = "Sam Barber Shop · Admin & Booking Alerts";
+        Text = "Sam Barber · Booking Alerts";
         Width = 1180;
         Height = 780;
         StartPosition = FormStartPosition.CenterScreen;

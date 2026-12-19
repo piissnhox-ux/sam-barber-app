@@ -7,9 +7,9 @@
   <key>CFBundleIdentifier</key>
   <string>com.sambarber.admin.mac</string>
   <key>CFBundleName</key>
-  <string>Sam Barber Admin</string>
+  <string>Sam Barber</string>
   <key>CFBundleDisplayName</key>
-  <string>Sam Barber Admin</string>
+  <string>Sam Barber</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>

@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,11 +6,15 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:webview_flutter/webview_flutter.dart';
 
-const String kAdminUrl = 'https://sam-barber-shop-ca.web.app/admin';
-const String kAppointmentsApi =
-    'https://firestore.googleapis.com/v1/projects/sam-barber-shop-ca/databases/(default)/documents/appointments?pageSize=100';
+import 'firestore_api.dart';
+
+const Color kNavy = Color(0xFF0F223D);
+const Color kNavyDeep = Color(0xFF091628);
+const Color kRed = Color(0xFFC81E2B);
+const Color kBg = Color(0xFFF4F2ED);
+const Color kGold = Color(0xFFFFD369);
+const Color kGreen = Color(0xFF147D4B);
 
 final FlutterLocalNotificationsPlugin _notifs = FlutterLocalNotificationsPlugin();
 final FlutterTts _tts = FlutterTts();
@@ -20,7 +22,7 @@ final FlutterTts _tts = FlutterTts();
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-    statusBarColor: Color(0xFF091628),
+    statusBarColor: kNavyDeep,
     statusBarIconBrightness: Brightness.light,
   ));
 
@@ -31,118 +33,181 @@ Future<void> main() async {
     requestSoundPermission: true,
   );
   await _notifs.initialize(const InitializationSettings(android: androidInit, iOS: iosInit));
-  if (Platform.isAndroid) {
-    await _notifs
-        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
-        ?.requestNotificationsPermission();
-  }
+  await _notifs
+      .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+      ?.requestNotificationsPermission();
+
   await _tts.setLanguage('en-US');
   await _tts.setSpeechRate(0.48);
   await _tts.setVolume(1.0);
-  if (Platform.isIOS) {
-    await _tts.setSharedInstance(true);
-    await _tts.setIosAudioCategory(
-      IosTextToSpeechAudioCategory.playback,
-      [
-        IosTextToSpeechAudioCategoryOptions.allowBluetooth,
-        IosTextToSpeechAudioCategoryOptions.mixWithOthers,
-      ],
-    );
-  }
 
-  runApp(const SamBarberApp());
+  runApp(const SamBarberNativeApp());
 }
 
-class SamBarberApp extends StatelessWidget {
-  const SamBarberApp({super.key});
+class SamBarberNativeApp extends StatelessWidget {
+  const SamBarberNativeApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Sam Barber Admin',
+      title: 'Sam Barber',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF091628)),
+        scaffoldBackgroundColor: kBg,
+        colorScheme: ColorScheme.fromSeed(seedColor: kNavy),
         useMaterial3: true,
       ),
-      home: const AdminHomePage(),
+      home: const AdminShellPage(),
     );
   }
 }
 
-class AdminHomePage extends StatefulWidget {
-  const AdminHomePage({super.key});
+Map<String, dynamic> _defaultConfig() => {
+      'shopName': 'Sam Barber Shop',
+      'address': '9632 Emerald Oak Dr #F, Elk Grove, CA 95624',
+      'phone': '(916) 479-6439',
+      'email': 'sambarber076@gmail.com',
+      'mapsUrl': 'https://maps.google.com/?q=9632+Emerald+Oak+Dr+%23F+Elk+Grove+CA+95624',
+      'facebookUrl': 'https://www.facebook.com/profile.php?id=61596510823009',
+      'webhookUrl': '',
+      'webhookEnabled': false,
+      'payments': ['Cash', 'Zelle', 'Venmo', 'Check'],
+      'barbers': ['Sam (Master Barber)', 'Station 2 Barber', 'Station 3 Barber'],
+      'promoEnabled': true,
+      'promoAmount': 10,
+      'promoText': '🎉 Grand Opening Special — $10 Off for Haircut',
+      'hours': [
+        {'day': 0, 'label': 'Sunday', 'closed': false, 'open': 10, 'close': 17},
+        {'day': 1, 'label': 'Monday', 'closed': true, 'open': 10, 'close': 18},
+        {'day': 2, 'label': 'Tuesday', 'closed': false, 'open': 10, 'close': 18},
+        {'day': 3, 'label': 'Wednesday', 'closed': false, 'open': 10, 'close': 18},
+        {'day': 4, 'label': 'Thursday', 'closed': false, 'open': 10, 'close': 18},
+        {'day': 5, 'label': 'Friday', 'closed': false, 'open': 10, 'close': 18},
+        {'day': 6, 'label': 'Saturday', 'closed': false, 'open': 10, 'close': 18},
+      ],
+      'services': [
+        {'id': 'classic', 'name': 'Classic Haircut', 'price': 30, 'duration': '30 min', 'isHaircut': true},
+        {'id': 'regular', 'name': 'Regular Haircut', 'price': 30, 'duration': '30 min', 'isHaircut': true},
+        {'id': 'fade', 'name': 'Fade Cut', 'price': 30, 'duration': '35 min', 'isHaircut': true},
+        {'id': 'taper', 'name': 'Low Taper Fade', 'price': 30, 'duration': '35 min', 'isHaircut': true},
+        {'id': 'kid', 'name': 'Kid Haircut (Under 10)', 'price': 25, 'duration': '25 min', 'isHaircut': true},
+        {'id': 'beard', 'name': 'Beard Trim', 'price': 15, 'duration': '15 min', 'isHaircut': false},
+        {'id': 'wash', 'name': 'Hair Wash', 'price': 5, 'duration': '10 min', 'isHaircut': false},
+        {'id': 'color', 'name': 'Men Colors', 'price': 40, 'duration': '45 min', 'isHaircut': false},
+      ],
+    };
+
+class AdminShellPage extends StatefulWidget {
+  const AdminShellPage({super.key});
 
   @override
-  State<AdminHomePage> createState() => _AdminHomePageState();
+  State<AdminShellPage> createState() => _AdminShellPageState();
 }
 
-class _AdminHomePageState extends State<AdminHomePage> {
-  late final WebViewController _controller;
+class _AdminShellPageState extends State<AdminShellPage> {
   final LocalAuthentication _localAuth = LocalAuthentication();
-  Timer? _pollTimer;
-  final Set<String> _seenIds = <String>{};
+  final ScrollController _scrollCtrl = ScrollController();
+
+  int _tabIndex = 0; // 0: Today, 1: All + Calendar, 2: Services & Hours
+  bool _soundOn = true;
+  bool _settingsUnlocked = false;
+  String _pinCode = '1234';
+  bool _lockEnabled = true;
+
+  Map<String, dynamic> _config = _defaultConfig();
+  List<Map<String, dynamic>> _bookings = [];
+  final Set<String> _seenIds = {};
   bool _initialLoaded = false;
-  bool _loading = true;
+  Timer? _pollTimer;
+
+  // Filters
+  String _search = '';
+  String _barberFilter = 'ALL';
+  String _statusFilter = 'ALL';
+
+  // Calendar state
+  int _calYear = DateTime.now().year;
+  int _calMonth = DateTime.now().month;
+  String _calSelectedDate = '';
+
+  // Floating banner & highlight
+  Map<String, dynamic>? _toastBooking;
+  String? _highlightedId;
+  Timer? _highlightTimer;
+
+  // Voice list
+  List<Map<String, String>> _enVoices = [];
+  String _selectedVoiceName = '';
+
+  String get _todayIso {
+    final n = DateTime.now();
+    return '${n.year.toString().padLeft(4, '0')}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
+  }
 
   @override
   void initState() {
     super.initState();
-    _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(const Color(0xFFF4F2ED))
-      ..addJavaScriptChannel(
-        'SamNativeAuth',
-        onMessageReceived: (msg) async {
-          bool ok = false;
-          try {
-            ok = await _localAuth.authenticate(
-              localizedReason: 'Verify with Face ID or Passcode to open Settings',
-              options: const AuthenticationOptions(
-                biometricOnly: false,
-                stickyAuth: true,
-              ),
-            );
-          } catch (_) {
-            ok = false;
-          }
-          await _controller.runJavaScript(
-            'window.__samNativeAuthResult && window.__samNativeAuthResult(${ok ? "true" : "false"});',
-          );
-        },
-      )
-      ..setNavigationDelegate(
-        NavigationDelegate(
-          onPageFinished: (_) {
-            if (mounted) setState(() => _loading = false);
-          },
-          onNavigationRequest: (req) {
-            final uri = Uri.tryParse(req.url);
-            if (uri != null && uri.host != 'sam-barber-shop-ca.web.app') {
-              launchUrl(uri, mode: LaunchMode.externalApplication);
-              return NavigationDecision.prevent;
-            }
-            return NavigationDecision.navigate;
-          },
-        ),
-      )
-      ..loadRequest(Uri.parse(kAdminUrl));
-
-    _pollAppointments();
-    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) => _pollAppointments());
+    _loadVoices();
+    _refreshAll();
+    _pollTimer = Timer.periodic(const Duration(seconds: 4), (_) => _pollBookings());
   }
 
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _highlightTimer?.cancel();
+    _scrollCtrl.dispose();
     super.dispose();
   }
 
+  Future<void> _loadVoices() async {
+    try {
+      final raw = await _tts.getVoices;
+      if (raw is List) {
+        final list = <Map<String, String>>[];
+        for (final v in raw) {
+          if (v is Map) {
+            final name = (v['name'] ?? '').toString();
+            final locale = (v['locale'] ?? '').toString();
+            if (locale.toLowerCase().startsWith('en') && name.isNotEmpty) {
+              list.add({'name': name, 'locale': locale});
+            }
+          }
+        }
+        if (mounted) setState(() => _enVoices = list);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _refreshAll() async {
+    final cfg = await FirestoreApi.fetchShopConfig();
+    if (cfg != null && mounted) {
+      setState(() => _config = {..._defaultConfig(), ...cfg});
+    }
+    await _pollBookings();
+  }
+
+  Future<void> _pollBookings() async {
+    final list = await FirestoreApi.fetchAppointments();
+    if (!mounted) return;
+    final newlyAdded = <Map<String, dynamic>>[];
+    for (final b in list) {
+      final id = (b['id'] ?? '').toString();
+      if (_initialLoaded && id.isNotEmpty && !_seenIds.contains(id)) {
+        newlyAdded.add(b);
+      }
+      if (id.isNotEmpty) _seenIds.add(id);
+    }
+    _initialLoaded = true;
+    setState(() => _bookings = list);
+
+    if (newlyAdded.isNotEmpty) {
+      _onNewBooking(newlyAdded.first);
+    }
+  }
+
   String _monthDayPhrase(String dateStr) {
-    final now = DateTime.now();
-    final todayIso =
-        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-    if (dateStr == todayIso || dateStr.isEmpty) return 'today';
+    if (dateStr.isEmpty || dateStr == _todayIso) return 'today';
     final parts = dateStr.split('-');
     if (parts.length != 3) return '';
     final m = int.tryParse(parts[1]) ?? 0;
@@ -162,85 +227,1120 @@ class _AdminHomePageState extends State<AdminHomePage> {
     return 'on ${months[m - 1]} $ord';
   }
 
-  Future<void> _pollAppointments() async {
+  Future<void> _speak(String text) async {
+    if (!_soundOn) return;
     try {
-      final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
-      final req = await client.getUrl(Uri.parse(kAppointmentsApi));
-      final res = await req.close();
-      if (res.statusCode != 200) {
-        client.close();
-        return;
-      }
-      final body = await res.transform(utf8.decoder).join();
-      client.close();
-      final decoded = jsonDecode(body) as Map<String, dynamic>;
-      final docs = (decoded['documents'] as List<dynamic>?) ?? const [];
-
-      final newlyAdded = <Map<String, String>>[];
-      for (final item in docs) {
-        final doc = item as Map<String, dynamic>;
-        final namePath = (doc['name'] as String?) ?? '';
-        final id = namePath.split('/').last;
-        if (id.isEmpty) continue;
-        final fields = (doc['fields'] as Map<String, dynamic>?) ?? const {};
-        String str(String k) => (fields[k]?['stringValue'] as String?) ?? '';
-
-        if (_initialLoaded && !_seenIds.contains(id)) {
-          newlyAdded.add({
-            'id': id,
-            'name': str('name').isEmpty ? 'Customer' : str('name'),
-            'services': str('services'),
-            'date': str('date'),
-            'time': str('time'),
-          });
+      await _tts.stop();
+      if (_selectedVoiceName.isNotEmpty) {
+        final match = _enVoices.where((v) => v['name'] == _selectedVoiceName).toList();
+        if (match.isNotEmpty) {
+          await _tts.setVoice({'name': match.first['name']!, 'locale': match.first['locale']!});
         }
-        _seenIds.add(id);
       }
-      _initialLoaded = true;
+      await _tts.speak(text);
+    } catch (_) {}
+  }
 
-      if (newlyAdded.isNotEmpty) {
-        final b = newlyAdded.first;
-        const androidDetails = AndroidNotificationDetails(
-          'sam_barber_bookings',
-          'New Appointments',
-          channelDescription: 'Alerts when a customer books an appointment',
-          importance: Importance.max,
-          priority: Priority.high,
-          playSound: true,
-        );
-        const iosDetails = DarwinNotificationDetails(
-          presentAlert: true,
-          presentBadge: true,
-          presentSound: true,
-        );
+  Future<void> _onNewBooking(Map<String, dynamic> b) async {
+    setState(() => _toastBooking = b);
+    final bDate = (b['date'] ?? '').toString();
+    if (_tabIndex == 1 || (_tabIndex == 0 && bDate == _todayIso)) {
+      _setHighlight((b['id'] ?? '').toString(), const Duration(seconds: 30));
+    }
+    if (_soundOn) {
+      try {
         await _notifs.show(
           DateTime.now().millisecondsSinceEpoch % 100000,
-          '✂️ New Booking: ${b['name']}',
-          '${b['services']} · ${b['date']} at ${b['time']}',
-          const NotificationDetails(android: androidDetails, iOS: iosDetails),
+          '✂️ New Booking: ${b['name'] ?? 'Customer'}',
+          '${b['services'] ?? ''} · $bDate at ${b['time'] ?? ''}',
+          const NotificationDetails(
+            android: AndroidNotificationDetails(
+              'sam_barber_bookings',
+              'New Appointments',
+              importance: Importance.max,
+              priority: Priority.high,
+            ),
+            iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
+          ),
         );
-        final phrase = _monthDayPhrase(b['date'] ?? '');
-        await _tts.speak('New appointment from ${b['name']}, $phrase at ${b['time']}.');
+      } catch (_) {}
+      final phrase = _monthDayPhrase(bDate);
+      await _speak('New appointment from ${b['name'] ?? 'Customer'}, $phrase at ${b['time'] ?? ''}.');
+    }
+  }
+
+  void _setHighlight(String id, Duration dur) {
+    _highlightTimer?.cancel();
+    setState(() => _highlightedId = id);
+    _highlightTimer = Timer(dur, () {
+      if (mounted) setState(() => _highlightedId = null);
+    });
+  }
+
+  void _handleViewToast() {
+    final b = _toastBooking;
+    setState(() => _toastBooking = null);
+    if (b == null) return;
+    final bDate = (b['date'] ?? '').toString();
+    if (bDate.isNotEmpty && bDate != _todayIso) {
+      final parts = bDate.split('-');
+      if (parts.length == 3) {
+        _calYear = int.tryParse(parts[0]) ?? _calYear;
+        _calMonth = int.tryParse(parts[1]) ?? _calMonth;
+      }
+      setState(() {
+        _tabIndex = 1;
+        _calSelectedDate = bDate;
+      });
+    } else {
+      setState(() => _tabIndex = 0);
+    }
+    _setHighlight((b['id'] ?? '').toString(), const Duration(seconds: 10));
+  }
+
+  String _maskPhone(dynamic p) {
+    final s = (p ?? '').toString().trim();
+    if (s.isEmpty || s == 'Walk-in' || s == 'Not provided') return s.isEmpty ? '—' : s;
+    final digits = s.replaceAll(RegExp(r'\D'), '');
+    return digits.length >= 3 ? '****${digits.substring(digits.length - 3)}' : s;
+  }
+
+  Future<void> _setStatus(String id, String nextStatus) async {
+    setState(() {
+      _bookings = _bookings.map((b) => b['id'] == id ? {...b, 'status': nextStatus} : b).toList();
+    });
+    await FirestoreApi.patchAppointmentFields(id, {
+      'status': nextStatus,
+      'updatedAt': DateTime.now().millisecondsSinceEpoch,
+    });
+  }
+
+  Future<void> _deleteBooking(String id) async {
+    setState(() {
+      _bookings.removeWhere((b) => b['id'] == id);
+      _seenIds.remove(id);
+    });
+    await FirestoreApi.deleteAppointment(id);
+  }
+
+  Future<void> _tryBiometricUnlock() async {
+    try {
+      final ok = await _localAuth.authenticate(
+        localizedReason: 'Verify with Face ID, Fingerprint, or Passcode to open Settings',
+        options: const AuthenticationOptions(biometricOnly: false, stickyAuth: true),
+      );
+      if (ok && mounted) {
+        setState(() => _settingsUnlocked = true);
       }
     } catch (_) {}
   }
 
+  void _openWalkInModal() {
+    final nameCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final timeCtrl = TextEditingController(text: 'Now / Next');
+    final svcs = List<Map<String, dynamic>>.from((_config['services'] as List?) ?? []);
+    final barbers = [...List<String>.from((_config['barbers'] as List?) ?? []), 'Any Available Barber'];
+    final pays = List<String>.from((_config['payments'] as List?) ?? ['Cash', 'Zelle', 'Venmo', 'Check']);
+
+    int selSvcIdx = 0;
+    String selBarber = barbers.first;
+    String selPay = pays.first;
+    String selType = 'walkin';
+    bool promo = true;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => Padding(
+          padding: EdgeInsets.fromLTRB(18, 18, 18, MediaQuery.of(ctx).viewInsets.bottom + 20),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('ADD WALK-IN OR APPOINTMENT',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: kNavy)),
+                const SizedBox(height: 12),
+                TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Customer Name *', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone Number', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        value: selType,
+                        decoration: const InputDecoration(labelText: 'Type', border: OutlineInputBorder()),
+                        items: const [
+                          DropdownMenuItem(value: 'walkin', child: Text('Walk-In')),
+                          DropdownMenuItem(value: 'online', child: Text('Phone / Appt')),
+                        ],
+                        onChanged: (v) => setS(() => selType = v ?? 'walkin'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(child: TextField(controller: timeCtrl, decoration: const InputDecoration(labelText: 'Time', border: OutlineInputBorder()))),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<int>(
+                  value: selSvcIdx,
+                  decoration: const InputDecoration(labelText: 'Service', border: OutlineInputBorder()),
+                  items: List.generate(
+                    svcs.length,
+                    (i) => DropdownMenuItem(value: i, child: Text('${svcs[i]['name']} (\$${svcs[i]['price']})')),
+                  ),
+                  onChanged: (v) => setS(() => selSvcIdx = v ?? 0),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        value: selBarber,
+                        decoration: const InputDecoration(labelText: 'Barber', border: OutlineInputBorder()),
+                        items: barbers.map((b) => DropdownMenuItem(value: b, child: Text(b, overflow: TextOverflow.ellipsis))).toList(),
+                        onChanged: (v) => setS(() => selBarber = v ?? barbers.first),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        value: selPay,
+                        decoration: const InputDecoration(labelText: 'Payment', border: OutlineInputBorder()),
+                        items: pays.map((p) => DropdownMenuItem(value: p, child: Text(p))).toList(),
+                        onChanged: (v) => setS(() => selPay = v ?? pays.first),
+                      ),
+                    ),
+                  ],
+                ),
+                CheckboxListTile(
+                  value: promo,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('Apply -\$${_config['promoAmount'] ?? 10} Promo'),
+                  onChanged: (v) => setS(() => promo = v ?? false),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: kRed, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14)),
+                  onPressed: () async {
+                    final name = nameCtrl.text.trim();
+                    if (name.isEmpty) return;
+                    final prefix = selType == 'walkin' ? 'WI' : 'BK';
+                    int maxN = 0;
+                    for (final b in _bookings) {
+                      final id = (b['id'] ?? '').toString();
+                      if (id.startsWith('$prefix-')) {
+                        final n = int.tryParse(id.substring(prefix.length + 1)) ?? 0;
+                        if (n > maxN) maxN = n;
+                      }
+                    }
+                    final code = '$prefix-${(maxN + 1).toString().padLeft(3, '0')}';
+                    final basePrice = (svcs[selSvcIdx]['price'] as num?)?.toInt() ?? 30;
+                    final promoAmt = (_config['promoAmount'] as num?)?.toInt() ?? 10;
+                    final total = promo ? (basePrice - promoAmt).clamp(0, 9999) : basePrice;
+                    final rec = {
+                      'id': code,
+                      'code': code,
+                      'date': _todayIso,
+                      'time': timeCtrl.text.trim().isEmpty ? 'Walk-In' : timeCtrl.text.trim(),
+                      'name': name,
+                      'phone': phoneCtrl.text.trim().isEmpty ? 'Walk-in' : phoneCtrl.text.trim(),
+                      'services': svcs[selSvcIdx]['name'].toString(),
+                      'barber': selBarber,
+                      'total': total,
+                      'payment': selPay,
+                      'type': selType,
+                      'status': 'confirmed',
+                      'notes': promo ? '-\$$promoAmt Grand Opening promo' : '',
+                      'promoApplied': promo,
+                      'createdAt': DateTime.now().millisecondsSinceEpoch,
+                    };
+                    Navigator.pop(ctx);
+                    setState(() {
+                      _bookings.insert(0, rec);
+                      _seenIds.add(code);
+                    });
+                    await FirestoreApi.upsertAppointment(code, rec);
+                  },
+                  child: const Text('Add to Queue', style: TextStyle(fontWeight: FontWeight.w700)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openEditModal(Map<String, dynamic> b) {
+    final nameCtrl = TextEditingController(text: (b['name'] ?? '').toString());
+    final phoneCtrl = TextEditingController(text: (b['phone'] ?? '').toString());
+    final dateCtrl = TextEditingController(text: (b['date'] ?? _todayIso).toString());
+    final timeCtrl = TextEditingController(text: (b['time'] ?? '').toString());
+    final notesCtrl = TextEditingController(text: (b['notes'] ?? '').toString());
+
+    final svcs = List<Map<String, dynamic>>.from((_config['services'] as List?) ?? []);
+    final currentNames = (b['services'] ?? '').toString().split('+').map((e) => e.trim().toLowerCase()).toSet();
+    final checked = <int>{};
+    for (int i = 0; i < svcs.length; i++) {
+      if (currentNames.contains(svcs[i]['name'].toString().toLowerCase())) checked.add(i);
+    }
+    bool promo = b['promoApplied'] == true;
+    final totalCtrl = TextEditingController(text: ((b['total'] as num?)?.toInt() ?? 0).toString());
+
+    final barbers = [...List<String>.from((_config['barbers'] as List?) ?? []), 'Any Available Barber'];
+    String selBarber = barbers.contains(b['barber']) ? b['barber'].toString() : barbers.first;
+    final pays = List<String>.from((_config['payments'] as List?) ?? ['Cash', 'Zelle', 'Venmo', 'Check']);
+    String selPay = pays.contains(b['payment']) ? b['payment'].toString() : pays.first;
+
+    void recalc() {
+      int sum = 0;
+      bool hasCut = false;
+      for (final idx in checked) {
+        sum += (svcs[idx]['price'] as num?)?.toInt() ?? 0;
+        if (svcs[idx]['isHaircut'] == true) hasCut = true;
+      }
+      final promoAmt = (_config['promoAmount'] as num?)?.toInt() ?? 10;
+      final disc = (promo && hasCut && _config['promoEnabled'] == true) ? promoAmt : 0;
+      totalCtrl.text = (sum - disc).clamp(0, 9999).toString();
+    }
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => Padding(
+          padding: EdgeInsets.fromLTRB(18, 18, 18, MediaQuery.of(ctx).viewInsets.bottom + 20),
+          child: SizedBox(
+            height: MediaQuery.of(ctx).size.height * 0.82,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('EDIT APPOINTMENT · ${b['id']}',
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: kNavy)),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: ListView(
+                    children: [
+                      TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Customer Name *', border: OutlineInputBorder())),
+                      const SizedBox(height: 10),
+                      TextField(controller: phoneCtrl, decoration: const InputDecoration(labelText: 'Phone', border: OutlineInputBorder())),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(child: TextField(controller: dateCtrl, decoration: const InputDecoration(labelText: 'Date (YYYY-MM-DD)', border: OutlineInputBorder()))),
+                          const SizedBox(width: 10),
+                          Expanded(child: TextField(controller: timeCtrl, decoration: const InputDecoration(labelText: 'Time', border: OutlineInputBorder()))),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              value: selBarber,
+                              decoration: const InputDecoration(labelText: 'Barber', border: OutlineInputBorder()),
+                              items: barbers.map((x) => DropdownMenuItem(value: x, child: Text(x, overflow: TextOverflow.ellipsis))).toList(),
+                              onChanged: (v) => setS(() => selBarber = v ?? selBarber),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              value: selPay,
+                              decoration: const InputDecoration(labelText: 'Payment', border: OutlineInputBorder()),
+                              items: pays.map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(),
+                              onChanged: (v) => setS(() => selPay = v ?? selPay),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      const Text('Services (Tap to add or remove)', style: TextStyle(fontWeight: FontWeight.w700, color: kNavy)),
+                      const SizedBox(height: 6),
+                      ...List.generate(svcs.length, (i) {
+                        final s = svcs[i];
+                        return CheckboxListTile(
+                          dense: true,
+                          value: checked.contains(i),
+                          title: Text('${s['name']} (\$${s['price']})'),
+                          onChanged: (v) => setS(() {
+                            if (v == true) {
+                              checked.add(i);
+                            } else {
+                              checked.remove(i);
+                            }
+                            recalc();
+                          }),
+                        );
+                      }),
+                      CheckboxListTile(
+                        value: promo,
+                        title: Text('Apply Haircut Promo (-\$${_config['promoAmount'] ?? 10})'),
+                        onChanged: (v) => setS(() {
+                          promo = v ?? false;
+                          recalc();
+                        }),
+                      ),
+                      TextField(controller: totalCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Total (\$)', border: OutlineInputBorder())),
+                      const SizedBox(height: 10),
+                      TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Notes', border: OutlineInputBorder())),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('Cancel'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(backgroundColor: kRed, foregroundColor: Colors.white),
+                        onPressed: () async {
+                          if (nameCtrl.text.trim().isEmpty || checked.isEmpty) return;
+                          final chosenSvcs = checked.map((i) => svcs[i]['name'].toString()).join(' + ');
+                          final updates = {
+                            'name': nameCtrl.text.trim(),
+                            'phone': phoneCtrl.text.trim().isEmpty ? 'Walk-in' : phoneCtrl.text.trim(),
+                            'date': dateCtrl.text.trim(),
+                            'time': timeCtrl.text.trim(),
+                            'barber': selBarber,
+                            'payment': selPay,
+                            'services': chosenSvcs,
+                            'total': int.tryParse(totalCtrl.text.trim()) ?? 0,
+                            'promoApplied': promo,
+                            'notes': notesCtrl.text.trim(),
+                            'updatedAt': DateTime.now().millisecondsSinceEpoch,
+                          };
+                          final id = b['id'].toString();
+                          Navigator.pop(ctx);
+                          setState(() {
+                            _bookings = _bookings.map((x) => x['id'] == id ? {...x, ...updates} : x).toList();
+                          });
+                          await FirestoreApi.patchAppointmentFields(id, updates);
+                        },
+                        child: const Text('Save Changes'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final todayList = _bookings.where((b) => b['date'] == _todayIso).toList();
+    final activeCount = todayList.where((b) => b['status'] == 'confirmed' || b['status'] == 'in_chair').length;
+    final doneList = todayList.where((b) => b['status'] == 'completed').toList();
+    final revenue = doneList.fold<int>(0, (s, b) => s + ((b['total'] as num?)?.toInt() ?? 0));
+
     return Scaffold(
-      backgroundColor: const Color(0xFF091628),
-      body: SafeArea(
-        bottom: false,
-        child: Stack(
+      appBar: AppBar(
+        backgroundColor: kNavyDeep,
+        foregroundColor: Colors.white,
+        title: Row(
           children: [
-            WebViewWidget(controller: _controller),
-            if (_loading)
-              const Center(
-                child: CircularProgressIndicator(color: Color(0xFFC81E2B)),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: Image.asset('assets/icon.png', width: 34, height: 34, fit: BoxFit.cover),
+            ),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('SAM BARBER SHOP', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                  Text('Admin & Booking Alerts', style: TextStyle(fontSize: 11, color: Color(0xFF9CB0C9))),
+                ],
               ),
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            icon: Icon(_soundOn ? Icons.notifications_active : Icons.notifications_off),
+            onPressed: () {
+              setState(() => _soundOn = !_soundOn);
+              if (_soundOn) _speak('Sam Barber Shop. Voice alerts are enabled.');
+            },
+          ),
+          PopupMenuButton<int>(
+            icon: const Icon(Icons.menu),
+            onSelected: (v) {
+              setState(() => _tabIndex = v);
+              if (v == 2 && _lockEnabled && !_settingsUnlocked) _tryBiometricUnlock();
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 0, child: Text('📋 Today & Queue (${todayList.length})')),
+              PopupMenuItem(value: 1, child: Text('🗓️ All Appointments (${_bookings.length})')),
+              const PopupMenuItem(value: 2, child: Text('✂️ Services & Hours')),
+            ],
+          ),
+        ],
+      ),
+      body: Stack(
+        children: [
+          RefreshIndicator(
+            onRefresh: _refreshAll,
+            child: _tabIndex == 2
+                ? _buildSettingsTab()
+                : _buildBookingsTab(todayList, activeCount, doneList.length, revenue),
+          ),
+          if (_toastBooking != null)
+            Positioned(
+              top: 10,
+              left: 12,
+              right: 12,
+              child: Material(
+                elevation: 8,
+                borderRadius: BorderRadius.circular(14),
+                color: kNavy,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: kGold, width: 2),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('🔔 NEW APPOINTMENT',
+                                style: TextStyle(color: kGold, fontSize: 11, fontWeight: FontWeight.w800)),
+                            Text(
+                              '${_toastBooking!['id']} · ${_toastBooking!['name']} (${_toastBooking!['time']})',
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                            ),
+                          ],
+                        ),
+                      ),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(backgroundColor: kGold, foregroundColor: kNavy),
+                        onPressed: _handleViewToast,
+                        child: const Text('View', style: TextStyle(fontWeight: FontWeight.w800)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+      floatingActionButton: _tabIndex == 2
+          ? null
+          : FloatingActionButton.extended(
+              backgroundColor: kRed,
+              foregroundColor: Colors.white,
+              onPressed: _openWalkInModal,
+              icon: const Icon(Icons.add),
+              label: const Text('Walk-In / Appt'),
+            ),
+    );
+  }
+
+  Widget _buildBookingsTab(List<Map<String, dynamic>> todayList, int activeCount, int doneCount, int revenue) {
+    final baseList = _tabIndex == 0 ? todayList : _bookings;
+    final filtered = baseList.where((b) {
+      if (_tabIndex == 1 && _calSelectedDate.isNotEmpty && b['date'] != _calSelectedDate) return false;
+      if (_barberFilter != 'ALL' && b['barber'] != _barberFilter) return false;
+      if (_statusFilter != 'ALL' && b['status'] != _statusFilter) return false;
+      if (_search.isNotEmpty) {
+        final q = _search.toLowerCase();
+        final hay = '${b['id']} ${b['name']} ${b['phone']} ${b['services']}'.toLowerCase();
+        if (!hay.contains(q)) return false;
+      }
+      return true;
+    }).toList();
+
+    final barbers = ['ALL', ...List<String>.from((_config['barbers'] as List?) ?? []), 'Any Available Barber'];
+
+    return ListView(
+      controller: _scrollCtrl,
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
+      children: [
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          childAspectRatio: 2.05,
+          crossAxisSpacing: 8,
+          mainAxisSpacing: 8,
+          children: [
+            _kpiCard("TODAY'S CLIENTS", '${todayList.length}'),
+            _kpiCard('IN CHAIR / WAITING', '$activeCount'),
+            _kpiCard('COMPLETED CUTS', '$doneCount'),
+            _kpiCard('COLLECTED TODAY', '\$$revenue'),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (_tabIndex == 1) _buildCalendarCard(),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              children: [
+                TextField(
+                  decoration: const InputDecoration(
+                    hintText: 'Search name, code, or service...',
+                    prefixIcon: Icon(Icons.search),
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onChanged: (v) => setState(() => _search = v),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        value: barbers.contains(_barberFilter) ? _barberFilter : 'ALL',
+                        isExpanded: true,
+                        decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true),
+                        items: barbers
+                            .map((b) => DropdownMenuItem(value: b, child: Text(b == 'ALL' ? 'All Barbers' : b, overflow: TextOverflow.ellipsis)))
+                            .toList(),
+                        onChanged: (v) => setState(() => _barberFilter = v ?? 'ALL'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        value: _statusFilter,
+                        isExpanded: true,
+                        decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true),
+                        items: const [
+                          DropdownMenuItem(value: 'ALL', child: Text('All Statuses')),
+                          DropdownMenuItem(value: 'confirmed', child: Text('Confirmed')),
+                          DropdownMenuItem(value: 'in_chair', child: Text('In Chair')),
+                          DropdownMenuItem(value: 'completed', child: Text('Completed')),
+                          DropdownMenuItem(value: 'cancelled', child: Text('Cancelled')),
+                        ],
+                        onChanged: (v) => setState(() => _statusFilter = v ?? 'ALL'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (filtered.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(28),
+              child: Center(child: Text('No appointments match this filter.')),
+            ),
+          )
+        else
+          ...filtered.map((b) => _buildBookingCard(b)),
+      ],
+    );
+  }
+
+  Widget _kpiCard(String label, String value) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2DED6)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF5A6573))),
+          const SizedBox(height: 2),
+          Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: kNavy)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCalendarCard() {
+    const monthNames = [
+      '', 'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'
+    ];
+    final counts = <String, int>{};
+    for (final b in _bookings) {
+      if (b['status'] == 'cancelled') continue;
+      final d = (b['date'] ?? '').toString();
+      if (d.isNotEmpty) counts[d] = (counts[d] ?? 0) + 1;
+    }
+    final firstDow = DateTime(_calYear, _calMonth, 1).weekday % 7;
+    final daysInMonth = DateTime(_calYear, _calMonth + 1, 0).day;
+    final cells = <Widget>[];
+    const dows = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    for (final d in dows) {
+      cells.add(Center(child: Text(d, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF5A6573)))));
+    }
+    for (int i = 0; i < firstDow; i++) {
+      cells.add(const SizedBox.shrink());
+    }
+    for (int day = 1; day <= daysInMonth; day++) {
+      final iso = '${_calYear.toString().padLeft(4, '0')}-${_calMonth.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
+      final cnt = counts[iso] ?? 0;
+      final selected = iso == _calSelectedDate;
+      final isToday = iso == _todayIso;
+      cells.add(
+        InkWell(
+          onTap: () => setState(() => _calSelectedDate = selected ? '' : iso),
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            decoration: BoxDecoration(
+              color: selected ? kNavy : (cnt > 0 ? const Color(0xFFFFF8E1) : Colors.white),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: isToday ? kRed : (cnt > 0 ? const Color(0xFFE6B84C) : const Color(0xFFE2DED6)), width: isToday ? 1.5 : 1),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text('$day', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: selected ? Colors.white : kNavy)),
+                if (cnt > 0)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(color: selected ? kGold : kRed, borderRadius: BorderRadius.circular(99)),
+                    child: Text('$cnt', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: selected ? kNavy : Colors.white)),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.chevron_left),
+                  onPressed: () => setState(() {
+                    _calMonth--;
+                    if (_calMonth < 1) {
+                      _calMonth = 12;
+                      _calYear--;
+                    }
+                  }),
+                ),
+                Expanded(
+                  child: Text('${monthNames[_calMonth]} $_calYear',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: kNavy)),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.chevron_right),
+                  onPressed: () => setState(() {
+                    _calMonth++;
+                    if (_calMonth > 12) {
+                      _calMonth = 1;
+                      _calYear++;
+                    }
+                  }),
+                ),
+              ],
+            ),
+            if (_calSelectedDate.isNotEmpty)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => setState(() => _calSelectedDate = ''),
+                  child: Text('Show All Dates (filtered: $_calSelectedDate)'),
+                ),
+              ),
+            GridView.count(
+              crossAxisCount: 7,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 4,
+              crossAxisSpacing: 4,
+              childAspectRatio: 0.95,
+              children: cells,
+            ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildBookingCard(Map<String, dynamic> b) {
+    final id = (b['id'] ?? '').toString();
+    final status = (b['status'] ?? 'confirmed').toString();
+    final highlighted = _highlightedId == id;
+
+    Color badgeBg = const Color(0xFFE8F1FF);
+    Color badgeFg = const Color(0xFF1D5BBF);
+    String badgeTxt = 'Confirmed';
+    if (status == 'in_chair') {
+      badgeBg = const Color(0xFFFFF3DB);
+      badgeFg = const Color(0xFFB4690E);
+      badgeTxt = 'In Chair';
+    } else if (status == 'completed') {
+      badgeBg = const Color(0xFFE6F6EE);
+      badgeFg = kGreen;
+      badgeTxt = 'Completed';
+    } else if (status == 'cancelled') {
+      badgeBg = const Color(0xFFFDEBEC);
+      badgeFg = kRed;
+      badgeTxt = 'Cancelled';
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Dismissible(
+        key: ValueKey('bk_$id'),
+        direction: DismissDirection.endToStart,
+        background: Container(
+          alignment: Alignment.centerRight,
+          padding: const EdgeInsets.only(right: 20),
+          decoration: BoxDecoration(color: kRed, borderRadius: BorderRadius.circular(12)),
+          child: const Text('Clear', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+        ),
+        onDismissed: (_) => _deleteBooking(id),
+        child: InkWell(
+          onTap: () => _openEditModal(b),
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: highlighted ? const Color(0xFFFFF8DC) : Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: highlighted ? const Color(0xFFD49B27) : const Color(0xFFE2DED6),
+                width: highlighted ? 2.5 : 1.2,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(color: const Color(0xFFEEF2F7), borderRadius: BorderRadius.circular(6)),
+                      child: Text(id, style: const TextStyle(fontWeight: FontWeight.w800, color: kNavy, fontSize: 12)),
+                    ),
+                    const SizedBox(width: 8),
+                    Text('${b['time'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    if (_tabIndex == 1)
+                      Text(' · ${b['date'] ?? ''}', style: const TextStyle(fontSize: 11, color: Color(0xFF5A6573))),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                      decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(99)),
+                      child: Text(badgeTxt, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: badgeFg)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(child: Text('${b['name'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+                    Text(_maskPhone(b['phone']), style: const TextStyle(fontSize: 12, color: Color(0xFF5A6573), fontWeight: FontWeight.w600)),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text('${b['services'] ?? ''} · ${b['barber'] ?? ''}', style: const TextStyle(fontSize: 13)),
+                if ((b['notes'] ?? '').toString().isNotEmpty)
+                  Text('Note: ${b['notes']}', style: const TextStyle(fontSize: 12, color: Color(0xFF5A6573))),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Text('\$${b['total'] ?? 0} (${b['payment'] ?? 'Cash'})',
+                        style: const TextStyle(fontWeight: FontWeight.w800, color: kNavy)),
+                    const Spacer(),
+                    if (status == 'confirmed')
+                      OutlinedButton(
+                        onPressed: () => _setStatus(id, 'in_chair'),
+                        style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                        child: const Text('Seat'),
+                      ),
+                    if (status == 'confirmed' || status == 'in_chair') ...[
+                      const SizedBox(width: 6),
+                      ElevatedButton(
+                        onPressed: () => _setStatus(id, 'completed'),
+                        style: ElevatedButton.styleFrom(backgroundColor: kNavy, foregroundColor: Colors.white, visualDensity: VisualDensity.compact),
+                        child: const Text('Done'),
+                      ),
+                    ],
+                    if (status != 'cancelled' && status != 'completed') ...[
+                      const SizedBox(width: 6),
+                      OutlinedButton(
+                        onPressed: () => _setStatus(id, 'cancelled'),
+                        style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                        child: const Text('Cancel'),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSettingsTab() {
+    if (_lockEnabled && !_settingsUnlocked) {
+      final pinCtrl = TextEditingController();
+      return Center(
+        child: Card(
+          margin: const EdgeInsets.all(20),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.lock, size: 46, color: kNavy),
+                const SizedBox(height: 10),
+                const Text('SETTINGS LOCKED', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: kNavy)),
+                const SizedBox(height: 6),
+                const Text('Use Face ID / Fingerprint or enter passcode (default: 1234).', textAlign: TextAlign.center),
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(backgroundColor: kRed, foregroundColor: Colors.white, minimumSize: const Size.fromHeight(46)),
+                  onPressed: _tryBiometricUnlock,
+                  icon: const Icon(Icons.fingerprint),
+                  label: const Text('Unlock with Face ID / Biometrics'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: pinCtrl,
+                  obscureText: true,
+                  keyboardType: TextInputType.number,
+                  textAlign: TextAlign.center,
+                  decoration: const InputDecoration(hintText: 'Enter passcode', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: () {
+                    if (pinCtrl.text.trim() == _pinCode) {
+                      setState(() => _settingsUnlocked = true);
+                    }
+                  },
+                  child: const Text('Unlock with Passcode'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final svcs = List<Map<String, dynamic>>.from((_config['services'] as List?) ?? []);
+    final hours = List<Map<String, dynamic>>.from((_config['hours'] as List?) ?? []);
+
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text('WEBSITE & SHOP SETTINGS', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: kNavy)),
+            ),
+            OutlinedButton(
+              onPressed: () => launchUrl(Uri.parse('https://sam-barber-shop-ca.web.app'), mode: LaunchMode.externalApplication),
+              child: const Text('Customer View'),
+            ),
+            const SizedBox(width: 8),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: kRed, foregroundColor: Colors.white),
+              onPressed: () async {
+                final clean = Map<String, dynamic>.from(_config);
+                clean['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
+                final ok = await FirestoreApi.saveShopConfig(clean);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(ok ? 'Saved to cloud!' : 'Save failed, check connection.')),
+                  );
+                }
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(child: Text('SERVICES & PRICES', style: TextStyle(fontWeight: FontWeight.w800, color: kNavy))),
+                    TextButton(
+                      onPressed: () => setState(() {
+                        svcs.add({'id': 'svc_${DateTime.now().millisecondsSinceEpoch}', 'name': 'New Service', 'price': 25, 'duration': '30 min', 'isHaircut': false});
+                        _config['services'] = svcs;
+                      }),
+                      child: const Text('+ Add Service'),
+                    ),
+                  ],
+                ),
+                ...List.generate(svcs.length, (i) {
+                  final s = svcs[i];
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: const Color(0xFFFAF9F6), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFE2DED6))),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                initialValue: s['name'].toString(),
+                                decoration: const InputDecoration(labelText: 'Service Name', isDense: true),
+                                onChanged: (v) => s['name'] = v,
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.close, color: kRed),
+                              onPressed: svcs.length <= 1 ? null : () => setState(() { svcs.removeAt(i); _config['services'] = svcs; }),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                initialValue: (s['price'] ?? 0).toString(),
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(labelText: 'Price (\$)', isDense: true),
+                                onChanged: (v) => s['price'] = int.tryParse(v) ?? 0,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            IconButton(
+                              icon: const Icon(Icons.remove_circle_outline),
+                              onPressed: () => setState(() {
+                                final cur = int.tryParse(s['duration'].toString().split(' ').first) ?? 30;
+                                s['duration'] = '${(cur - 5).clamp(5, 180)} min';
+                              }),
+                            ),
+                            Text(s['duration'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                            IconButton(
+                              icon: const Icon(Icons.add_circle_outline),
+                              onPressed: () => setState(() {
+                                final cur = int.tryParse(s['duration'].toString().split(' ').first) ?? 30;
+                                s['duration'] = '${(cur + 5).clamp(5, 180)} min';
+                              }),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('WEEKLY HOURS', style: TextStyle(fontWeight: FontWeight.w800, color: kNavy)),
+                const SizedBox(height: 8),
+                ...List.generate(hours.length, (i) {
+                  final h = hours[i];
+                  final closed = h['closed'] == true;
+                  final openH = (h['open'] as num?)?.toInt() ?? 10;
+                  final closeH = (h['close'] as num?)?.toInt() ?? 18;
+                  return ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(h['label'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Checkbox(value: closed, onChanged: (v) => setState(() => h['closed'] = v ?? false)),
+                        if (!closed) ...[
+                          TextButton(
+                            onPressed: () async {
+                              final picked = await showTimePicker(context: context, initialTime: TimeOfDay(hour: openH, minute: 0));
+                              if (picked != null) setState(() => h['open'] = picked.hour);
+                            },
+                            child: Text('${openH.toString().padLeft(2, '0')}:00'),
+                          ),
+                          const Text('–'),
+                          TextButton(
+                            onPressed: () async {
+                              final picked = await showTimePicker(context: context, initialTime: TimeOfDay(hour: closeH, minute: 0));
+                              if (picked != null) setState(() => h['close'] = picked.hour);
+                            },
+                            child: Text('${closeH.toString().padLeft(2, '0')}:00'),
+                          ),
+                        ] else
+                          const Text('Closed', style: TextStyle(color: kRed, fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('NOTIFICATION VOICE', style: TextStyle(fontWeight: FontWeight.w800, color: kNavy)),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: _enVoices.any((v) => v['name'] == _selectedVoiceName) ? _selectedVoiceName : '',
+                  isExpanded: true,
+                  decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true),
+                  items: [
+                    const DropdownMenuItem(value: '', child: Text('Auto (Default)')),
+                    ..._enVoices.map((v) => DropdownMenuItem(value: v['name'], child: Text('${v['name']} (${v['locale']})', overflow: TextOverflow.ellipsis))),
+                  ],
+                  onChanged: (v) => setState(() => _selectedVoiceName = v ?? ''),
+                ),
+                const SizedBox(height: 8),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(backgroundColor: kNavy, foregroundColor: Colors.white),
+                  onPressed: () => _speak('New appointment from Kevin, on December 20th at 10:30 AM.'),
+                  icon: const Icon(Icons.volume_up),
+                  label: const Text('Test Voice'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

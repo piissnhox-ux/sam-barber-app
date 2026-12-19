@@ -70,7 +70,7 @@ jobs:
                       perms.append(f'<uses-permission android:name="{perm}"/>')
               if perms:
                   mtxt = mtxt.replace("<application", "\n    ".join(perms) + "\n    <application", 1)
-              mtxt = re.sub(r'android:label="[^"]*"', 'android:label="Sam Barber Admin"', mtxt, count=1)
+              mtxt = re.sub(r'android:label="[^"]*"', 'android:label="Sam Barber"', mtxt, count=1)
               mf.write_text(mtxt)
 
           for ma in Path("android/app/src").rglob("MainActivity.kt"):
@@ -122,7 +122,7 @@ jobs:
           if ip.exists():
               with ip.open("rb") as f:
                   pl = plistlib.load(f)
-              pl["CFBundleDisplayName"] = "Sam Barber Admin"
+              pl["CFBundleDisplayName"] = "Sam Barber"
               pl["NSFaceIDUsageDescription"] = "Use Face ID to unlock Sam Barber Shop settings."
               pl["UIBackgroundModes"] = list(dict.fromkeys(pl.get("UIBackgroundModes", []) + ["audio"]))
               with ip.open("wb") as f:
