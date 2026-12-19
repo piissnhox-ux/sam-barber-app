@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:local_auth/local_auth.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -78,6 +79,7 @@ class AdminHomePage extends StatefulWidget {
 
 class _AdminHomePageState extends State<AdminHomePage> {
   late final WebViewController _controller;
+  final LocalAuthentication _localAuth = LocalAuthentication();
   Timer? _pollTimer;
   final Set<String> _seenIds = <String>{};
   bool _initialLoaded = false;
@@ -89,6 +91,26 @@ class _AdminHomePageState extends State<AdminHomePage> {
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(const Color(0xFFF4F2ED))
+      ..addJavaScriptChannel(
+        'SamNativeAuth',
+        onMessageReceived: (msg) async {
+          bool ok = false;
+          try {
+            ok = await _localAuth.authenticate(
+              localizedReason: 'Verify with Face ID or Passcode to open Settings',
+              options: const AuthenticationOptions(
+                biometricOnly: false,
+                stickyAuth: true,
+              ),
+            );
+          } catch (_) {
+            ok = false;
+          }
+          await _controller.runJavaScript(
+            'window.__samNativeAuthResult && window.__samNativeAuthResult(${ok ? "true" : "false"});',
+          );
+        },
+      )
       ..setNavigationDelegate(
         NavigationDelegate(
           onPageFinished: (_) {
