@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -18,6 +19,7 @@ const Color kGreen = Color(0xFF147D4B);
 
 final FlutterLocalNotificationsPlugin _notifs = FlutterLocalNotificationsPlugin();
 final FlutterTts _tts = FlutterTts();
+final AudioPlayer _chimePlayer = AudioPlayer();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -227,9 +229,14 @@ class _AdminShellPageState extends State<AdminShellPage> {
     return 'on ${months[m - 1]} $ord';
   }
 
-  Future<void> _speak(String text) async {
+  Future<void> _speak(String text, {bool withChime = false}) async {
     if (!_soundOn) return;
     try {
+      if (withChime) {
+        await _chimePlayer.stop();
+        await _chimePlayer.play(AssetSource('chime.wav'), volume: 1.0);
+        await Future.delayed(const Duration(milliseconds: 620));
+      }
       await _tts.stop();
       if (_selectedVoiceName.isNotEmpty) {
         final match = _enVoices.where((v) => v['name'] == _selectedVoiceName).toList();
@@ -265,7 +272,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
         );
       } catch (_) {}
       final phrase = _monthDayPhrase(bDate);
-      await _speak('New appointment from ${b['name'] ?? 'Customer'}, $phrase at ${b['time'] ?? ''}.');
+      await _speak('New appointment from ${b['name'] ?? 'Customer'}, $phrase at ${b['time'] ?? ''}.', withChime: true);
     }
   }
 
@@ -677,7 +684,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
             icon: Icon(_soundOn ? Icons.notifications_active : Icons.notifications_off),
             onPressed: () {
               setState(() => _soundOn = !_soundOn);
-              if (_soundOn) _speak('Sam Barber Shop. Voice alerts are enabled.');
+              if (_soundOn) _speak('Sam Barber. Voice and chime alerts are enabled.', withChime: true);
             },
           ),
           PopupMenuButton<int>(
@@ -1332,7 +1339,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
                 const SizedBox(height: 8),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(backgroundColor: kNavy, foregroundColor: Colors.white),
-                  onPressed: () => _speak('New appointment from Kevin, on December 20th at 10:30 AM.'),
+                  onPressed: () => _speak('New appointment from Kevin, on December 20th at 10:30 AM.', withChime: true),
                   icon: const Icon(Icons.volume_up),
                   label: const Text('Test Voice'),
                 ),
