@@ -993,6 +993,31 @@ class _AdminShellPageState extends State<AdminShellPage> {
       return true;
     }).toList();
 
+    int parseTimeMin(dynamic raw) {
+      final s = (raw ?? '').toString().trim();
+      if (s.isEmpty || s.toLowerCase().contains('now')) return 0;
+      final m = RegExp(r'^(\d{1,2}):(\d{2})\s*(AM|PM)?$', caseSensitive: false).firstMatch(s);
+      if (m == null) return 9999;
+      var hr = int.tryParse(m.group(1) ?? '') ?? 0;
+      final min = int.tryParse(m.group(2) ?? '') ?? 0;
+      final ap = (m.group(3) ?? '').toUpperCase();
+      if (ap == 'PM' && hr < 12) hr += 12;
+      if (ap == 'AM' && hr == 12) hr = 0;
+      return hr * 60 + min;
+    }
+
+    filtered.sort((a, b) {
+      final da = (a['date'] ?? '').toString();
+      final db = (b['date'] ?? '').toString();
+      if (da != db) return da.compareTo(db);
+      final ta = parseTimeMin(a['time']);
+      final tb = parseTimeMin(b['time']);
+      if (ta != tb) return ta.compareTo(tb);
+      final ca = (a['createdAt'] as num?)?.toInt() ?? 0;
+      final cb = (b['createdAt'] as num?)?.toInt() ?? 0;
+      return ca.compareTo(cb);
+    });
+
     final barbers = ['ALL', ...List<String>.from((_config['barbers'] as List?) ?? []), 'Any Available Barber'];
 
     return ListView(
