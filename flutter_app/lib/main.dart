@@ -140,8 +140,12 @@ class _AdminShellPageState extends State<AdminShellPage> {
   Map<String, dynamic> _config = _defaultConfig();
   List<Map<String, dynamic>> _bookings = [];
   final Set<String> _seenIds = {};
+  Map<String, int> _cancelStreaks = {};
   bool _initialLoaded = false;
   Timer? _pollTimer;
+  Timer? _highlightTimer;
+  Timer? _autoSaveTimer;
+  bool _autoSaving = false;
 
   // Filters
   String _search = '';
@@ -199,6 +203,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
   void dispose() {
     _pollTimer?.cancel();
     _highlightTimer?.cancel();
+    _autoSaveTimer?.cancel();
     _scrollCtrl.dispose();
     super.dispose();
   }
@@ -240,6 +245,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
 
   Future<void> _pollBookings() async {
     final list = await FirestoreApi.fetchAppointments();
+    final streaks = await FirestoreApi.fetchCustomerCancelStreaks();
     if (!mounted) return;
     final newlyAdded = <Map<String, dynamic>>[];
     for (final b in list) {
@@ -250,7 +256,10 @@ class _AdminShellPageState extends State<AdminShellPage> {
       if (id.isNotEmpty) _seenIds.add(id);
     }
     _initialLoaded = true;
-    setState(() => _bookings = list);
+    setState(() {
+      _bookings = list;
+      _cancelStreaks = streaks;
+    });
 
     if (newlyAdded.isNotEmpty) {
       _onNewBooking(newlyAdded.first);
@@ -346,10 +355,14 @@ class _AdminShellPageState extends State<AdminShellPage> {
       }
       setState(() {
         _tabIndex = 1;
+        _settingsUnlocked = false;
         _calSelectedDate = bDate;
       });
     } else {
-      setState(() => _tabIndex = 0);
+      setState(() {
+        _tabIndex = 0;
+        _settingsUnlocked = false;
+      });
     }
     _setHighlight((b['id'] ?? '').toString(), const Duration(seconds: 10));
   }
@@ -361,7 +374,30 @@ class _AdminShellPageState extends State<AdminShellPage> {
     return digits.length >= 3 ? '****${digits.substring(digits.length - 3)}' : s;
   }
 
+  String _phoneKey(dynamic p) {
+    final s = (p ?? '').toString().trim();
+    if (s.isEmpty || s == 'Walk-in' || s == 'Not provided') return '';
+    final digits = s.replaceAll(RegExp(r'\D'), '');
+    if (digits.length < 7) return '';
+    return digits.length > 10 ? digits.substring(digits.length - 10) : digits;
+  }
+
+  Future<void> _updateCustomerStreakForStatus(dynamic phone, String prevStatus, String nextStatus, {String name = ''}) async {
+    final pk = _phoneKey(phone);
+    if (pk.isEmpty) return;
+    if (prevStatus != 'cancelled' && nextStatus == 'cancelled') {
+      final next = (_cancelStreaks[pk] ?? 0) + 1;
+      setState(() => _cancelStreaks[pk] = next);
+      await FirestoreApi.saveCustomerCancelStreak(pk, next, lastName: name);
+    } else if (prevStatus != 'completed' && nextStatus == 'completed') {
+      setState(() => _cancelStreaks[pk] = 0);
+      await FirestoreApi.saveCustomerCancelStreak(pk, 0, lastName: name);
+    }
+  }
+
   Future<void> _setStatus(String id, String nextStatus) async {
+    final existing = _bookings.firstWhere((b) => b['id'] == id, orElse: () => {});
+    final prevStatus = (existing['status'] ?? '').toString();
     setState(() {
       _bookings = _bookings.map((b) => b['id'] == id ? {...b, 'status': nextStatus} : b).toList();
     });
@@ -369,6 +405,12 @@ class _AdminShellPageState extends State<AdminShellPage> {
       'status': nextStatus,
       'updatedAt': DateTime.now().millisecondsSinceEpoch,
     });
+    await _updateCustomerStreakForStatus(
+      existing['phone'],
+      prevStatus,
+      nextStatus,
+      name: (existing['name'] ?? '').toString(),
+    );
   }
 
   Future<void> _deleteBooking(String id) async {
@@ -421,6 +463,84 @@ class _AdminShellPageState extends State<AdminShellPage> {
         ),
       ),
     );
+  }
+
+  Future<bool> _verifyAuth({required String reason}) async {
+    try {
+      final ok = await _localAuth.authenticate(
+        localizedReason: reason,
+        options: const AuthenticationOptions(biometricOnly: false, stickyAuth: true),
+      );
+      if (ok) return true;
+    } catch (_) {}
+    if (!mounted) return false;
+    final ctrl = TextEditingController();
+    String? err;
+    final expected = _pinCode.trim().isEmpty ? '1234' : _pinCode.trim();
+    final res = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Passcode Required'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Enter passcode to view & edit customer details.', style: TextStyle(fontSize: 13)),
+              const SizedBox(height: 10),
+              TextField(
+                controller: ctrl,
+                obscureText: true,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  hintText: 'Passcode',
+                  errorText: err,
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+                onSubmitted: (_) {
+                  if (ctrl.text.trim() == expected) {
+                    Navigator.pop(ctx, true);
+                  } else {
+                    setD(() => err = 'Incorrect passcode');
+                  }
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () {
+                if (ctrl.text.trim() == expected) {
+                  Navigator.pop(ctx, true);
+                } else {
+                  setD(() => err = 'Incorrect passcode');
+                }
+              },
+              child: const Text('Unlock'),
+            ),
+          ],
+        ),
+      ),
+    );
+    return res == true;
+  }
+
+  Future<void> _openEditWithAuth(Map<String, dynamic> b) async {
+    final ok = await _verifyAuth(reason: 'Verify with Face ID, Fingerprint, or Passcode to edit booking');
+    if (ok && mounted) _openEditModal(b);
+  }
+
+  Future<void> _callBookingPhoneWithAuth(dynamic rawPhone) async {
+    final s = (rawPhone ?? '').toString().trim();
+    if (s.isEmpty || s == 'Walk-in' || s == 'Not provided') return;
+    final clean = s.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (clean.length < 3) return;
+    final ok = await _verifyAuth(reason: 'Verify with Face ID, Fingerprint, or Passcode to call customer');
+    if (ok) {
+      await launchUrl(Uri(scheme: 'tel', path: clean));
+    }
   }
 
   Future<void> _tryBiometricUnlock() async {
@@ -783,7 +903,10 @@ class _AdminShellPageState extends State<AdminShellPage> {
           PopupMenuButton<int>(
             icon: const Icon(Icons.menu),
             onSelected: (v) {
-              setState(() => _tabIndex = v);
+              setState(() {
+                _tabIndex = v;
+                if (v != 2) _settingsUnlocked = false;
+              });
               if (v == 2 && _lockEnabled && !_settingsUnlocked) _tryBiometricUnlock();
             },
             itemBuilder: (_) => [
@@ -876,13 +999,15 @@ class _AdminShellPageState extends State<AdminShellPage> {
       controller: _scrollCtrl,
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
       children: [
-        GridView.count(
-          crossAxisCount: 2,
+        GridView(
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: MediaQuery.of(context).size.width >= 600 ? 4 : 2,
+            mainAxisExtent: 86,
+            crossAxisSpacing: 8,
+            mainAxisSpacing: 8,
+          ),
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          childAspectRatio: 2.05,
-          crossAxisSpacing: 8,
-          mainAxisSpacing: 8,
           children: [
             _kpiCard("TODAY'S CLIENTS", '${todayList.length}'),
             _kpiCard('IN CHAIR / WAITING', '$activeCount'),
@@ -1115,7 +1240,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
         key: ValueKey('bk_$id'),
         onClear: () => _deleteBooking(id),
         child: InkWell(
-          onTap: () => _openEditModal(b),
+          onTap: () => _openEditWithAuth(b),
           borderRadius: BorderRadius.circular(12),
           child: Container(
             padding: const EdgeInsets.all(12),
@@ -1132,6 +1257,18 @@ class _AdminShellPageState extends State<AdminShellPage> {
               children: [
                 Row(
                   children: [
+                    if ((_cancelStreaks[_phoneKey(b['phone'])] ?? 0) >= 3)
+                      Tooltip(
+                        message: 'Customer cancelled 3+ times',
+                        child: Container(
+                          width: 18,
+                          height: 18,
+                          margin: const EdgeInsets.only(right: 6),
+                          decoration: const BoxDecoration(color: kRed, shape: BoxShape.circle),
+                          alignment: Alignment.center,
+                          child: const Text('!', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w900, height: 1)),
+                        ),
+                      ),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                       decoration: BoxDecoration(color: const Color(0xFFEEF2F7), borderRadius: BorderRadius.circular(6)),
@@ -1153,7 +1290,36 @@ class _AdminShellPageState extends State<AdminShellPage> {
                 Row(
                   children: [
                     Expanded(child: Text('${b['name'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
-                    Text(_maskPhone(b['phone']), style: const TextStyle(fontSize: 12, color: Color(0xFF5A6573), fontWeight: FontWeight.w600)),
+                    InkWell(
+                      onTap: () => _callBookingPhoneWithAuth(b['phone']),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if ((b['phone'] ?? '').toString().replaceAll(RegExp(r'\D'), '').length >= 3)
+                              const Padding(
+                                padding: EdgeInsets.only(right: 4),
+                                child: Icon(Icons.phone_outlined, size: 13, color: kNavy),
+                              ),
+                            Text(
+                              _maskPhone(b['phone']),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: (b['phone'] ?? '').toString().replaceAll(RegExp(r'\D'), '').length >= 3
+                                    ? kNavy
+                                    : const Color(0xFF5A6573),
+                                fontWeight: FontWeight.w700,
+                                decoration: (b['phone'] ?? '').toString().replaceAll(RegExp(r'\D'), '').length >= 3
+                                    ? TextDecoration.underline
+                                    : null,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 4),
@@ -1196,6 +1362,23 @@ class _AdminShellPageState extends State<AdminShellPage> {
         ),
       ),
     );
+  }
+
+  Future<void> _saveSettingsNow() async {
+    _autoSaveTimer?.cancel();
+    if (mounted) setState(() => _autoSaving = true);
+    final clean = Map<String, dynamic>.from(_config);
+    clean['security'] = {'lockEnabled': _lockEnabled, 'pin': _pinCode};
+    clean['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
+    await FirestoreApi.saveShopConfig(clean);
+    if (mounted) setState(() => _autoSaving = false);
+  }
+
+  void _scheduleSettingsSave() {
+    _autoSaveTimer?.cancel();
+    _autoSaveTimer = Timer(const Duration(milliseconds: 450), () {
+      _saveSettingsNow();
+    });
   }
 
   Widget _buildSettingsTab() {
@@ -1271,24 +1454,20 @@ class _AdminShellPageState extends State<AdminShellPage> {
               onPressed: () => launchUrl(Uri.parse('https://sam-barber-shop-ca.web.app'), mode: LaunchMode.externalApplication),
               child: const Text('Customer View'),
             ),
-            OutlinedButton(
-              onPressed: () => setState(() => _settingsUnlocked = false),
-              child: const Text('🔒 Lock'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: kRed, foregroundColor: Colors.white),
-              onPressed: () async {
-                final clean = Map<String, dynamic>.from(_config);
-                clean['security'] = {'lockEnabled': _lockEnabled, 'pin': _pinCode};
-                clean['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
-                final ok = await FirestoreApi.saveShopConfig(clean);
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(ok ? 'Saved all settings to cloud!' : 'Save failed, check connection.')),
-                  );
-                }
-              },
-              child: const Text('Save All Changes'),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: _autoSaving ? const Color(0xFFFEF3C7) : const Color(0xFFE6F6EE),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                _autoSaving ? 'Saving...' : '✓ Auto-save',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: _autoSaving ? const Color(0xFF92400E) : kGreen,
+                ),
+              ),
             ),
           ],
         ),
@@ -1303,10 +1482,13 @@ class _AdminShellPageState extends State<AdminShellPage> {
                   children: [
                     const Expanded(child: Text('SERVICES & PRICES', style: TextStyle(fontWeight: FontWeight.w800, color: kNavy))),
                     TextButton(
-                      onPressed: () => setState(() {
-                        svcs.add({'id': 'svc_${DateTime.now().millisecondsSinceEpoch}', 'name': 'New Service', 'price': 25, 'duration': '30 min', 'isHaircut': false});
-                        _config['services'] = svcs;
-                      }),
+                      onPressed: () {
+                        setState(() {
+                          svcs.add({'id': 'svc_${DateTime.now().millisecondsSinceEpoch}', 'name': 'New Service', 'price': 25, 'duration': '30 min', 'isHaircut': false});
+                          _config['services'] = svcs;
+                        });
+                        _saveSettingsNow();
+                      },
                       child: const Text('+ Add Service'),
                     ),
                   ],
@@ -1325,12 +1507,12 @@ class _AdminShellPageState extends State<AdminShellPage> {
                               child: TextFormField(
                                 initialValue: s['name'].toString(),
                                 decoration: const InputDecoration(labelText: 'Service Name', isDense: true),
-                                onChanged: (v) => s['name'] = v,
+                                onChanged: (v) { s['name'] = v; _scheduleSettingsSave(); },
                               ),
                             ),
                             IconButton(
                               icon: const Icon(Icons.close, color: kRed),
-                              onPressed: svcs.length <= 1 ? null : () => setState(() { svcs.removeAt(i); _config['services'] = svcs; }),
+                              onPressed: svcs.length <= 1 ? null : () { setState(() { svcs.removeAt(i); _config['services'] = svcs; }); _saveSettingsNow(); },
                             ),
                           ],
                         ),
@@ -1341,24 +1523,30 @@ class _AdminShellPageState extends State<AdminShellPage> {
                                 initialValue: (s['price'] ?? 0).toString(),
                                 keyboardType: TextInputType.number,
                                 decoration: const InputDecoration(labelText: 'Price (\$)', isDense: true),
-                                onChanged: (v) => s['price'] = int.tryParse(v) ?? 0,
+                                onChanged: (v) { s['price'] = int.tryParse(v) ?? 0; _scheduleSettingsSave(); },
                               ),
                             ),
                             const SizedBox(width: 10),
                             IconButton(
                               icon: const Icon(Icons.remove_circle_outline),
-                              onPressed: () => setState(() {
-                                final cur = int.tryParse(s['duration'].toString().split(' ').first) ?? 30;
-                                s['duration'] = '${(cur - 5).clamp(5, 180)} min';
-                              }),
+                              onPressed: () {
+                                setState(() {
+                                  final cur = int.tryParse(s['duration'].toString().split(' ').first) ?? 30;
+                                  s['duration'] = '${(cur - 5).clamp(5, 180)} min';
+                                });
+                                _saveSettingsNow();
+                              },
                             ),
                             Text(s['duration'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
                             IconButton(
                               icon: const Icon(Icons.add_circle_outline),
-                              onPressed: () => setState(() {
-                                final cur = int.tryParse(s['duration'].toString().split(' ').first) ?? 30;
-                                s['duration'] = '${(cur + 5).clamp(5, 180)} min';
-                              }),
+                              onPressed: () {
+                                setState(() {
+                                  final cur = int.tryParse(s['duration'].toString().split(' ').first) ?? 30;
+                                  s['duration'] = '${(cur + 5).clamp(5, 180)} min';
+                                });
+                                _saveSettingsNow();
+                              },
                             ),
                           ],
                         ),
@@ -1367,7 +1555,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
                           contentPadding: EdgeInsets.zero,
                           value: s['isHaircut'] == true,
                           title: const Text('Eligible for Haircut Promo Discount', style: TextStyle(fontSize: 12)),
-                          onChanged: (v) => setState(() => s['isHaircut'] = v ?? false),
+                          onChanged: (v) { setState(() => s['isHaircut'] = v ?? false); _saveSettingsNow(); },
                         ),
                       ],
                     ),
@@ -1398,12 +1586,12 @@ class _AdminShellPageState extends State<AdminShellPage> {
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Checkbox(value: closed, onChanged: (v) => setState(() => h['closed'] = v ?? false)),
+                        Checkbox(value: closed, onChanged: (v) { setState(() => h['closed'] = v ?? false); _saveSettingsNow(); }),
                         if (!closed) ...[
                           TextButton(
                             onPressed: () async {
                               final picked = await _pickHourWheel(openH);
-                              if (picked != null) setState(() => h['open'] = picked);
+                              if (picked != null) { setState(() => h['open'] = picked); _saveSettingsNow(); }
                             },
                             child: Text('${openH > 12 ? openH - 12 : openH}:00 ${openH >= 12 ? "PM" : "AM"}'),
                           ),
@@ -1411,7 +1599,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
                           TextButton(
                             onPressed: () async {
                               final picked = await _pickHourWheel(closeH);
-                              if (picked != null) setState(() => h['close'] = picked);
+                              if (picked != null) { setState(() => h['close'] = picked); _saveSettingsNow(); }
                             },
                             child: Text('${closeH > 12 ? closeH - 12 : closeH}:00 ${closeH >= 12 ? "PM" : "AM"}'),
                           ),
@@ -1464,30 +1652,30 @@ class _AdminShellPageState extends State<AdminShellPage> {
               children: [
                 const Text('SHOP INFO, CONTACT & LINKS', style: TextStyle(fontWeight: FontWeight.w800, color: kNavy)),
                 const SizedBox(height: 8),
-                TextFormField(initialValue: (_config['shopName'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Shop Name', isDense: true), onChanged: (v) => _config['shopName'] = v),
+                TextFormField(initialValue: (_config['shopName'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Shop Name', isDense: true), onChanged: (v) { _config['shopName'] = v; _scheduleSettingsSave(); }),
                 const SizedBox(height: 8),
-                TextFormField(initialValue: (_config['phone'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Phone Number', isDense: true), onChanged: (v) => _config['phone'] = v),
+                TextFormField(initialValue: (_config['phone'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Phone Number', isDense: true), onChanged: (v) { _config['phone'] = v; _scheduleSettingsSave(); }),
                 const SizedBox(height: 8),
-                TextFormField(initialValue: (_config['email'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Email', isDense: true), onChanged: (v) => _config['email'] = v),
+                TextFormField(initialValue: (_config['email'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Email', isDense: true), onChanged: (v) { _config['email'] = v; _scheduleSettingsSave(); }),
                 const SizedBox(height: 8),
-                TextFormField(initialValue: (_config['address'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Address', isDense: true), onChanged: (v) => _config['address'] = v),
+                TextFormField(initialValue: (_config['address'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Address', isDense: true), onChanged: (v) { _config['address'] = v; _scheduleSettingsSave(); }),
                 const SizedBox(height: 8),
-                TextFormField(initialValue: (_config['mapsUrl'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Google Maps Link', isDense: true), onChanged: (v) => _config['mapsUrl'] = v),
+                TextFormField(initialValue: (_config['mapsUrl'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Google Maps Link', isDense: true), onChanged: (v) { _config['mapsUrl'] = v; _scheduleSettingsSave(); }),
                 const SizedBox(height: 8),
-                TextFormField(initialValue: (_config['facebookUrl'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Facebook Link', isDense: true), onChanged: (v) => _config['facebookUrl'] = v),
+                TextFormField(initialValue: (_config['facebookUrl'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Facebook Link', isDense: true), onChanged: (v) { _config['facebookUrl'] = v; _scheduleSettingsSave(); }),
                 const SizedBox(height: 8),
                 TextFormField(
                   initialValue: ((_config['payments'] as List?) ?? []).join(', '),
                   decoration: const InputDecoration(labelText: 'Payment Methods (comma separated)', isDense: true),
-                  onChanged: (v) => _config['payments'] = v.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList(),
+                  onChanged: (v) { _config['payments'] = v.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList(); _scheduleSettingsSave(); },
                 ),
                 const SizedBox(height: 8),
-                TextFormField(initialValue: (_config['webhookUrl'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Apps Script Webhook URL', isDense: true), onChanged: (v) => _config['webhookUrl'] = v),
+                TextFormField(initialValue: (_config['webhookUrl'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Apps Script Webhook URL', isDense: true), onChanged: (v) { _config['webhookUrl'] = v; _scheduleSettingsSave(); }),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Auto Email & Google Calendar'),
                   value: _config['webhookEnabled'] == true,
-                  onChanged: (v) => setState(() => _config['webhookEnabled'] = v),
+                  onChanged: (v) { setState(() => _config['webhookEnabled'] = v); _saveSettingsNow(); },
                 ),
               ],
             ),
@@ -1505,19 +1693,19 @@ class _AdminShellPageState extends State<AdminShellPage> {
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Show Promo on Customer Web'),
                   value: _config['promoEnabled'] == true,
-                  onChanged: (v) => setState(() => _config['promoEnabled'] = v),
+                  onChanged: (v) { setState(() => _config['promoEnabled'] = v); _saveSettingsNow(); },
                 ),
                 TextFormField(
                   initialValue: (_config['promoAmount'] ?? 10).toString(),
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(labelText: 'Haircut Discount (\$)', isDense: true),
-                  onChanged: (v) => _config['promoAmount'] = int.tryParse(v) ?? 0,
+                  onChanged: (v) { _config['promoAmount'] = int.tryParse(v) ?? 0; _scheduleSettingsSave(); },
                 ),
                 const SizedBox(height: 8),
                 TextFormField(
                   initialValue: (_config['promoText'] ?? '').toString(),
                   decoration: const InputDecoration(labelText: 'Promo Banner Text', isDense: true),
-                  onChanged: (v) => _config['promoText'] = v,
+                  onChanged: (v) { _config['promoText'] = v; _scheduleSettingsSave(); },
                 ),
               ],
             ),
@@ -1534,10 +1722,13 @@ class _AdminShellPageState extends State<AdminShellPage> {
                   children: [
                     const Expanded(child: Text('BARBERS & STATIONS', style: TextStyle(fontWeight: FontWeight.w800, color: kNavy))),
                     TextButton(
-                      onPressed: () => setState(() {
-                        barbers.add('Barber ${barbers.length + 1}');
-                        _config['barbers'] = barbers;
-                      }),
+                      onPressed: () {
+                        setState(() {
+                          barbers.add('Barber ${barbers.length + 1}');
+                          _config['barbers'] = barbers;
+                        });
+                        _saveSettingsNow();
+                      },
                       child: const Text('+ Add Barber'),
                     ),
                   ],
@@ -1548,12 +1739,12 @@ class _AdminShellPageState extends State<AdminShellPage> {
                       child: TextFormField(
                         initialValue: barbers[i],
                         decoration: InputDecoration(labelText: 'Barber ${i + 1}', isDense: true),
-                        onChanged: (v) { barbers[i] = v; _config['barbers'] = barbers; },
+                        onChanged: (v) { barbers[i] = v; _config['barbers'] = barbers; _scheduleSettingsSave(); },
                       ),
                     ),
                     IconButton(
                       icon: const Icon(Icons.close, color: kRed),
-                      onPressed: barbers.length <= 1 ? null : () => setState(() { barbers.removeAt(i); _config['barbers'] = barbers; }),
+                      onPressed: barbers.length <= 1 ? null : () { setState(() { barbers.removeAt(i); _config['barbers'] = barbers; }); _saveSettingsNow(); },
                     ),
                   ],
                 )),
@@ -1593,6 +1784,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
                                   if (!v.startsWith('(Uploaded')) {
                                     images[k] = v;
                                     _config['images'] = images;
+                                    _scheduleSettingsSave();
                                   }
                                 },
                               ),
@@ -1612,6 +1804,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
                                       images[k] = 'data:image/jpeg;base64,$b64';
                                       _config['images'] = images;
                                     });
+                                    await _saveSettingsNow();
                                   }
                                 } catch (_) {}
                               },
@@ -1638,12 +1831,12 @@ class _AdminShellPageState extends State<AdminShellPage> {
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Require Face ID / Passcode on Settings'),
                   value: _lockEnabled,
-                  onChanged: (v) => setState(() => _lockEnabled = v),
+                  onChanged: (v) { setState(() => _lockEnabled = v); _saveSettingsNow(); },
                 ),
                 TextFormField(
                   initialValue: _pinCode,
                   decoration: const InputDecoration(labelText: 'Settings Passcode / Password', isDense: true),
-                  onChanged: (v) => _pinCode = v.trim().isEmpty ? '1234' : v.trim(),
+                  onChanged: (v) { _pinCode = v.trim().isEmpty ? '1234' : v.trim(); _scheduleSettingsSave(); },
                 ),
               ],
             ),

@@ -180,4 +180,53 @@ class FirestoreApi {
       client.close();
     }
   }
+
+  static Future<Map<String, int>> fetchCustomerCancelStreaks() async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final req = await client.getUrl(Uri.parse('$_base/customer_stats?pageSize=500'));
+      final res = await req.close();
+      if (res.statusCode != 200) return {};
+      final body = await res.transform(utf8.decoder).join();
+      final json = jsonDecode(body) as Map<String, dynamic>;
+      final docs = (json['documents'] as List?) ?? [];
+      final out = <String, int>{};
+      for (final d in docs) {
+        final m = _docToMap(d as Map<String, dynamic>);
+        final id = (m['id'] ?? '').toString();
+        final streak = (m['cancelStreak'] as num?)?.toInt() ?? 0;
+        if (id.isNotEmpty) out[id] = streak;
+      }
+      return out;
+    } catch (_) {
+      return {};
+    } finally {
+      client.close();
+    }
+  }
+
+  static Future<bool> saveCustomerCancelStreak(String phoneKey, int cancelStreak, {String lastName = ''}) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final enc = Uri.encodeComponent(phoneKey);
+      final req = await client.patchUrl(Uri.parse('$_base/customer_stats/$enc'));
+      req.headers.contentType = ContentType.json;
+      final fields = <String, dynamic>{
+        'phone': _toVal(phoneKey),
+        'cancelStreak': _toVal(cancelStreak < 0 ? 0 : cancelStreak),
+        'updatedAt': _toVal(DateTime.now().millisecondsSinceEpoch),
+      };
+      if (lastName.trim().isNotEmpty) {
+        fields['lastName'] = _toVal(lastName.trim());
+      }
+      req.write(jsonEncode({'fields': fields}));
+      final res = await req.close();
+      await res.drain();
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (_) {
+      return false;
+    } finally {
+      client.close();
+    }
+  }
 }
