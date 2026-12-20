@@ -1781,9 +1781,29 @@ class _AdminShellPageState extends State<AdminShellPage> {
                 TextFormField(initialValue: (_config['webhookUrl'] ?? '').toString(), decoration: const InputDecoration(labelText: 'Apps Script Webhook URL', isDense: true), onChanged: (v) { _config['webhookUrl'] = v; _scheduleSettingsSave(); }),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Auto Email & Google Calendar'),
-                  value: _config['webhookEnabled'] == true,
-                  onChanged: (v) { setState(() => _config['webhookEnabled'] = v); _saveSettingsNow(); },
+                  title: const Text('Auto Send Confirmation Email'),
+                  value: _config['emailEnabled'] != null ? _config['emailEnabled'] == true : _config['webhookEnabled'] == true,
+                  onChanged: (v) {
+                    setState(() {
+                      _config['emailEnabled'] = v;
+                      final calOn = _config['calendarEnabled'] != null ? _config['calendarEnabled'] == true : _config['webhookEnabled'] == true;
+                      _config['webhookEnabled'] = v || calOn;
+                    });
+                    _saveSettingsNow();
+                  },
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Auto Add to Google Calendar'),
+                  value: _config['calendarEnabled'] != null ? _config['calendarEnabled'] == true : _config['webhookEnabled'] == true,
+                  onChanged: (v) {
+                    setState(() {
+                      _config['calendarEnabled'] = v;
+                      final emailOn = _config['emailEnabled'] != null ? _config['emailEnabled'] == true : _config['webhookEnabled'] == true;
+                      _config['webhookEnabled'] = emailOn || v;
+                    });
+                    _saveSettingsNow();
+                  },
                 ),
               ],
             ),
