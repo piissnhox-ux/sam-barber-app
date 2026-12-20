@@ -143,7 +143,6 @@ class _AdminShellPageState extends State<AdminShellPage> {
   Map<String, int> _cancelStreaks = {};
   bool _initialLoaded = false;
   Timer? _pollTimer;
-  Timer? _highlightTimer;
   Timer? _autoSaveTimer;
   bool _autoSaving = false;
 
