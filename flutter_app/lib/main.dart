@@ -131,6 +131,8 @@ class AdminShellPage extends StatefulWidget {
 class _AdminShellPageState extends State<AdminShellPage> {
   final LocalAuthentication _localAuth = LocalAuthentication();
   final ScrollController _scrollCtrl = ScrollController();
+  final TextEditingController _unlockPinCtrl = TextEditingController();
+  String? _unlockPinErr;
 
   int _tabIndex = 0; // 0: Today, 1: All + Calendar, 2: Services & Hours
   bool _menuOpen = false;
@@ -206,6 +208,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
     _highlightTimer?.cancel();
     _autoSaveTimer?.cancel();
     _scrollCtrl.dispose();
+    _unlockPinCtrl.dispose();
     super.dispose();
   }
 
@@ -1491,45 +1494,63 @@ class _AdminShellPageState extends State<AdminShellPage> {
 
   Widget _buildSettingsTab() {
     if (_lockEnabled && !_settingsUnlocked) {
-      final pinCtrl = TextEditingController();
+      void submitPin() {
+        final expected = _pinCode.trim().isEmpty ? '1234' : _pinCode.trim();
+        if (_unlockPinCtrl.text.trim() == expected) {
+          _unlockPinCtrl.clear();
+          setState(() {
+            _unlockPinErr = null;
+            _settingsUnlocked = true;
+          });
+        } else {
+          setState(() => _unlockPinErr = 'Incorrect passcode');
+        }
+      }
+
       return Center(
-        child: Card(
-          margin: const EdgeInsets.all(20),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.lock, size: 46, color: kNavy),
-                const SizedBox(height: 10),
-                const Text('SETTINGS LOCKED', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: kNavy)),
-                const SizedBox(height: 6),
-                const Text('Use Face ID / Fingerprint or enter passcode (default: 1234).', textAlign: TextAlign.center),
-                const SizedBox(height: 16),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(backgroundColor: kRed, foregroundColor: Colors.white, minimumSize: const Size.fromHeight(46)),
-                  onPressed: _tryBiometricUnlock,
-                  icon: const Icon(Icons.fingerprint),
-                  label: const Text('Unlock with Face ID / Biometrics'),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.lock, size: 46, color: kNavy),
+                    const SizedBox(height: 10),
+                    const Text('SETTINGS LOCKED', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: kNavy)),
+                    const SizedBox(height: 6),
+                    const Text('Use Face ID / Fingerprint or enter passcode (default: 1234).', textAlign: TextAlign.center),
+                    const SizedBox(height: 16),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(backgroundColor: kRed, foregroundColor: Colors.white, minimumSize: const Size.fromHeight(46)),
+                      onPressed: _tryBiometricUnlock,
+                      icon: const Icon(Icons.fingerprint),
+                      label: const Text('Unlock with Face ID / Biometrics'),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _unlockPinCtrl,
+                      obscureText: true,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      decoration: InputDecoration(
+                        hintText: 'Enter passcode',
+                        errorText: _unlockPinErr,
+                        border: const OutlineInputBorder(),
+                      ),
+                      onSubmitted: (_) => submitPin(),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton(
+                      onPressed: submitPin,
+                      child: const Text('Unlock with Passcode'),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: pinCtrl,
-                  obscureText: true,
-                  keyboardType: TextInputType.number,
-                  textAlign: TextAlign.center,
-                  decoration: const InputDecoration(hintText: 'Enter passcode', border: OutlineInputBorder()),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  onPressed: () {
-                    if (pinCtrl.text.trim() == _pinCode) {
-                      setState(() => _settingsUnlocked = true);
-                    }
-                  },
-                  child: const Text('Unlock with Passcode'),
-                ),
-              ],
+              ),
             ),
           ),
         ),
