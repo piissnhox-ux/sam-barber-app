@@ -26,6 +26,7 @@ const Color kGreen = Color(0xFF147D4B);
 final FlutterLocalNotificationsPlugin _notifs = FlutterLocalNotificationsPlugin();
 final FlutterTts _tts = FlutterTts();
 final AudioPlayer _chimePlayer = AudioPlayer();
+final AudioPlayer _voicePlayer = AudioPlayer();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -293,6 +294,14 @@ class _AdminShellPageState extends State<AdminShellPage> {
         await _chimePlayer.stop();
         await _chimePlayer.play(AssetSource('chime.wav'), volume: 1.0);
         await Future.delayed(const Duration(milliseconds: 620));
+      }
+      if (_selectedVoiceName.isEmpty) {
+        try {
+          await _voicePlayer.stop();
+          final ttsUrl = 'https://translate.google.com/translate_tts?ie=UTF-8&tl=en&client=tw-ob&q=${Uri.encodeComponent(text)}';
+          await _voicePlayer.play(UrlSource(ttsUrl), volume: 1.0);
+          return;
+        } catch (_) {}
       }
       await _tts.stop();
       if (_selectedVoiceName.isNotEmpty) {
@@ -1651,7 +1660,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
                   isExpanded: true,
                   decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true),
                   items: [
-                    const DropdownMenuItem(value: '', child: Text('Auto (Default)')),
+                    const DropdownMenuItem(value: '', child: Text('Fixed Voice (Same on All Devices)')),
                     ..._enVoices.map((v) => DropdownMenuItem(value: v['name'], child: Text('${v['name']} (${v['locale']})', overflow: TextOverflow.ellipsis))),
                   ],
                   onChanged: (v) => setState(() => _selectedVoiceName = v ?? ''),
