@@ -217,3 +217,43 @@ jobs:
         with:
           name: SamBarber-Admin-macOS-APP
           path: SamBarber-Admin-macOS.zip
+
+  build-report-windows:
+    name: Build Report Windows EXE
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish SamBarberReport EXE
+        run: dotnet publish windows_report_app/SamBarberReport.csproj -c Release -r win-x64 -o windows_report_dist
+      - name: Upload Report Windows EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: SamBarber-Report-Windows-EXE
+          path: windows_report_dist/SamBarberReport.exe
+
+  build-report-macos:
+    name: Build Report macOS App
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile SamBarberReport.app
+        run: |
+          mkdir -p "SamBarberReport.app/Contents/MacOS" "SamBarberReport.app/Contents/Resources"
+          cp macos_report_app/Info.plist "SamBarberReport.app/Contents/Info.plist"
+          swiftc -O macos_report_app/main.swift -o "SamBarberReport.app/Contents/MacOS/SamBarberReport" -framework Cocoa
+          mkdir -p icon.iconset
+          for s in 16 32 128 256 512; do
+            sips -z $s $s macos_app/icon.png --out icon.iconset/icon_${s}x${s}.png >/dev/null
+            s2=$((s * 2))
+            sips -z $s2 $s2 macos_app/icon.png --out icon.iconset/icon_${s}x${s}@2x.png >/dev/null
+          done
+          iconutil -c icns icon.iconset -o "SamBarberReport.app/Contents/Resources/AppIcon.icns"
+          zip -r SamBarber-Report-macOS.zip SamBarberReport.app
+      - name: Upload Report macOS App
+        uses: actions/upload-artifact@v4
+        with:
+          name: SamBarber-Report-macOS-APP
+          path: SamBarber-Report-macOS.zip
