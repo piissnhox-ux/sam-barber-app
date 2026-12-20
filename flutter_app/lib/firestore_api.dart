@@ -158,4 +158,26 @@ class FirestoreApi {
       client.close();
     }
   }
+
+  static Future<bool> saveFcmToken(String token, String platform) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final enc = Uri.encodeComponent(token);
+      final req = await client.patchUrl(Uri.parse('$_base/fcm_tokens/$enc'));
+      req.headers.contentType = ContentType.json;
+      final fields = {
+        'token': _toVal(token),
+        'platform': _toVal(platform),
+        'updatedAt': _toVal(DateTime.now().millisecondsSinceEpoch),
+      };
+      req.write(jsonEncode({'fields': fields}));
+      final res = await req.close();
+      await res.drain();
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (_) {
+      return false;
+    } finally {
+      client.close();
+    }
+  }
 }

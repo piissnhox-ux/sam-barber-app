@@ -38,7 +38,26 @@ jobs:
                       r'\g<1>2.2.20\g<2>',
                       stxt,
                   )
+                  if "com.google.gms.google-services" not in stxt:
+                      if sname.endswith(".kts"):
+                          stxt = re.sub(
+                              r'(id\("org\.jetbrains\.kotlin\.android"\).*?\n)',
+                              r'\1    id("com.google.gms.google-services") version "4.4.2" apply false\n',
+                              stxt,
+                              count=1,
+                          )
+                      else:
+                          stxt = re.sub(
+                              r'(id\s+"org\.jetbrains\.kotlin\.android".*?\n)',
+                              r'\1    id "com.google.gms.google-services" version "4.4.2" apply false\n',
+                              stxt,
+                              count=1,
+                          )
                   sp.write_text(stxt)
+
+          if Path("google-services.json").exists():
+              import shutil
+              shutil.copy("google-services.json", "android/app/google-services.json")
 
           for gname in ("android/settings.gradle.kts", "android/build.gradle.kts"):
               gp = Path(gname)
@@ -52,6 +71,11 @@ jobs:
           kts = Path("android/app/build.gradle.kts")
           if kts.exists():
               txt = kts.read_text()
+              if "com.google.gms.google-services" not in txt:
+                  txt = txt.replace(
+                      'id("dev.flutter.flutter-gradle-plugin")',
+                      'id("dev.flutter.flutter-gradle-plugin")\n    id("com.google.gms.google-services")'
+                  )
               txt = re.sub(r'minSdk\s*=\s*\S+', 'minSdk = 24', txt)
               if "isCoreLibraryDesugaringEnabled" not in txt:
                   txt = txt.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true")
@@ -125,9 +149,13 @@ jobs:
               pl["CFBundleDisplayName"] = "Sam Barber"
               pl["NSFaceIDUsageDescription"] = "Use Face ID to unlock Sam Barber Shop settings."
               pl["NSPhotoLibraryUsageDescription"] = "Choose shop photos from your library to update Sam Barber website."
-              pl["UIBackgroundModes"] = list(dict.fromkeys(pl.get("UIBackgroundModes", []) + ["audio"]))
+              pl["UIBackgroundModes"] = list(dict.fromkeys(pl.get("UIBackgroundModes", []) + ["audio", "remote-notification"]))
               with ip.open("wb") as f:
                   plistlib.dump(pl, f)
+
+          if Path("GoogleService-Info.plist").exists():
+              import shutil
+              shutil.copy("GoogleService-Info.plist", "ios/Runner/GoogleService-Info.plist")
           PY
 
       - name: Build unsigned iOS IPA
@@ -138,6 +166,7 @@ jobs:
           flutter build ios --release --no-codesign
           mkdir -p Payload
           cp -r build/ios/iphoneos/Runner.app Payload/
+          cp ios/Runner/GoogleService-Info.plist Payload/Runner.app/GoogleService-Info.plist 2>/dev/null || true
           zip -r SamBarber-Admin-iOS.ipa Payload
 
       - name: Upload iOS IPA

@@ -2,7 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -26,6 +29,9 @@ final AudioPlayer _chimePlayer = AudioPlayer();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await Firebase.initializeApp();
+  } catch (_) {}
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: kNavyDeep,
     statusBarIconBrightness: Brightness.light,
@@ -166,7 +172,27 @@ class _AdminShellPageState extends State<AdminShellPage> {
     super.initState();
     _loadVoices();
     _refreshAll();
-    _pollTimer = Timer.periodic(const Duration(seconds: 4), (_) => _pollBookings());
+    _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) => _pollBookings());
+    _initPushNotifications();
+  }
+
+  Future<void> _initPushNotifications() async {
+    try {
+      final messaging = FirebaseMessaging.instance;
+      await messaging.requestPermission(alert: true, badge: true, sound: true);
+      final token = await messaging.getToken();
+      final plat = defaultTargetPlatform == TargetPlatform.iOS
+          ? 'ios'
+          : (defaultTargetPlatform == TargetPlatform.android ? 'android' : 'web');
+      if (token != null && token.isNotEmpty) {
+        await FirestoreApi.saveFcmToken(token, plat);
+      }
+      messaging.onTokenRefresh.listen((newToken) {
+        if (newToken.isNotEmpty) FirestoreApi.saveFcmToken(newToken, plat);
+      });
+    } catch (_) {
+      // AltStore free Apple IDs do not have APNs entitlement; silently skip push setup.
+    }
   }
 
   @override
