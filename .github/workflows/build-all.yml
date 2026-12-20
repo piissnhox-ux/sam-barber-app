@@ -251,9 +251,12 @@ jobs:
             sips -z $s2 $s2 macos_app/icon.png --out icon.iconset/icon_${s}x${s}@2x.png >/dev/null
           done
           iconutil -c icns icon.iconset -o "SamBarberReport.app/Contents/Resources/AppIcon.icns"
-          zip -r SamBarber-Report-macOS.zip SamBarberReport.app
-      - name: Upload Report macOS App
+          mkdir -p dmg_stage
+          cp -r SamBarberReport.app dmg_stage/
+          ln -s /Applications dmg_stage/Applications
+          hdiutil create -volname "Sam Barber Report" -srcfolder dmg_stage -ov -format UDZO SamBarber-Report-macOS.dmg
+      - name: Upload Report macOS DMG
         uses: actions/upload-artifact@v4
         with:
-          name: SamBarber-Report-macOS-APP
-          path: SamBarber-Report-macOS.zip
+          name: SamBarber-Report-macOS-DMG
+          path: SamBarber-Report-macOS.dmg

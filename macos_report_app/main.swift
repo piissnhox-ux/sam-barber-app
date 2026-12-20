@@ -49,6 +49,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     let ackBtn = NSButton(title: "", target: nil, action: nil)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        ensureAutoStart()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.title = "✂️ Sam"
 
@@ -62,6 +63,30 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         buildWindow()
         Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { _ in self.poll() }
         poll()
+    }
+
+    func ensureAutoStart() {
+        guard let execPath = Bundle.main.executablePath else { return }
+        let launchDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents")
+        let plistUrl = launchDir.appendingPathComponent("com.sambarber.report.plist")
+        try? FileManager.default.createDirectory(at: launchDir, withIntermediateDirectories: true)
+        let plist = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+          <key>Label</key>
+          <string>com.sambarber.report</string>
+          <key>ProgramArguments</key>
+          <array>
+            <string>\(execPath)</string>
+          </array>
+          <key>RunAtLoad</key>
+          <true/>
+        </dict>
+        </plist>
+        """
+        try? plist.write(to: plistUrl, atomically: true, encoding: .utf8)
     }
 
     func buildWindow() {
