@@ -133,6 +133,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
   final ScrollController _scrollCtrl = ScrollController();
 
   int _tabIndex = 0; // 0: Today, 1: All + Calendar, 2: Services & Hours
+  bool _menuOpen = false;
   bool _soundOn = true;
   bool _settingsUnlocked = false;
   String _pinCode = '1234';
@@ -908,20 +909,9 @@ class _AdminShellPageState extends State<AdminShellPage> {
               if (_soundOn) _speak('Sam Barber. Voice and chime alerts are enabled.', withChime: true);
             },
           ),
-          PopupMenuButton<int>(
-            icon: const Icon(Icons.menu),
-            onSelected: (v) {
-              setState(() {
-                _tabIndex = v;
-                if (v != 2) _settingsUnlocked = false;
-              });
-              if (v == 2 && _lockEnabled && !_settingsUnlocked) _tryBiometricUnlock();
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(value: 0, child: Text('📋 Today & Queue (${todayList.length})')),
-              PopupMenuItem(value: 1, child: Text('🗓️ All Appointments (${_bookings.length})')),
-              const PopupMenuItem(value: 2, child: Text('✂️ Services & Hours')),
-            ],
+          IconButton(
+            icon: Icon(_menuOpen ? Icons.close : Icons.menu),
+            onPressed: () => setState(() => _menuOpen = !_menuOpen),
           ),
         ],
       ),
@@ -973,6 +963,41 @@ class _AdminShellPageState extends State<AdminShellPage> {
                 ),
               ),
             ),
+          if (_menuOpen) ...[
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: () => setState(() => _menuOpen = false),
+              ),
+            ),
+            Positioned(
+              top: 6,
+              right: 12,
+              width: 248,
+              child: Material(
+                color: Colors.transparent,
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: kNavyDeep,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: Colors.white.withOpacity(0.14)),
+                    boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.32), blurRadius: 18, offset: const Offset(0, 8))],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _navMenuRow(0, '📋', 'Today & Queue', count: todayList.length),
+                      const SizedBox(height: 5),
+                      _navMenuRow(1, '🗓️', 'All Appointments', count: _bookings.length),
+                      const SizedBox(height: 5),
+                      _navMenuRow(2, '✂️', 'Services & Hours'),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
       floatingActionButton: _tabIndex == 2
@@ -984,6 +1009,56 @@ class _AdminShellPageState extends State<AdminShellPage> {
               icon: const Icon(Icons.add),
               label: const Text('Walk-In / Appt'),
             ),
+    );
+  }
+
+  Widget _navMenuRow(int idx, String icon, String label, {int? count}) {
+    final active = _tabIndex == idx;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () {
+        setState(() {
+          _menuOpen = false;
+          _tabIndex = idx;
+          if (idx != 2) _settingsUnlocked = false;
+        });
+        if (idx == 2 && _lockEnabled && !_settingsUnlocked) _tryBiometricUnlock();
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: active ? kRed : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            Text(icon, style: const TextStyle(fontSize: 15)),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 13.5,
+                  fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                ),
+              ),
+            ),
+            if (count != null)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(active ? 0.25 : 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$count',
+                  style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
