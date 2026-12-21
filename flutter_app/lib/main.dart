@@ -571,6 +571,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
     final nameCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
     final timeCtrl = TextEditingController(text: 'Now / Next');
+    final extraFeeCtrl = TextEditingController(text: '0');
     final svcs = List<Map<String, dynamic>>.from((_config['services'] as List?) ?? []);
     final barbers = [...List<String>.from((_config['barbers'] as List?) ?? []), 'Any Available Barber'];
     final pays = List<String>.from((_config['payments'] as List?) ?? ['Cash', 'Zelle', 'Venmo', 'Check']);
@@ -656,6 +657,12 @@ class _AdminShellPageState extends State<AdminShellPage> {
                   title: Text('Apply -\$${_config['promoAmount'] ?? 10} Promo'),
                   onChanged: (v) => setS(() => promo = v ?? false),
                 ),
+                TextField(
+                  controller: extraFeeCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Tip / Extra Fee (\$)', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 12),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(backgroundColor: kRed, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14)),
                   onPressed: () async {
@@ -673,7 +680,8 @@ class _AdminShellPageState extends State<AdminShellPage> {
                     final code = '$prefix-${(maxN + 1).toString().padLeft(3, '0')}';
                     final basePrice = (svcs[selSvcIdx]['price'] as num?)?.toInt() ?? 30;
                     final promoAmt = (_config['promoAmount'] as num?)?.toInt() ?? 10;
-                    final total = promo ? (basePrice - promoAmt).clamp(0, 9999) : basePrice;
+                    final extraFee = (int.tryParse(extraFeeCtrl.text.trim()) ?? 0).clamp(0, 10000);
+                    final total = (promo ? (basePrice - promoAmt).clamp(0, 9999) : basePrice) + extraFee;
                     final rec = {
                       'id': code,
                       'code': code,
@@ -683,6 +691,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
                       'phone': phoneCtrl.text.trim().isEmpty ? 'Walk-in' : phoneCtrl.text.trim(),
                       'services': svcs[selSvcIdx]['name'].toString(),
                       'barber': selBarber,
+                      'extraFee': extraFee,
                       'total': total,
                       'payment': selPay,
                       'type': selType,
@@ -722,6 +731,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
       if (currentNames.contains(svcs[i]['name'].toString().toLowerCase())) checked.add(i);
     }
     bool promo = b['promoApplied'] == true;
+    final extraFeeCtrl = TextEditingController(text: ((b['extraFee'] as num?)?.toInt() ?? 0).toString());
     final totalCtrl = TextEditingController(text: ((b['total'] as num?)?.toInt() ?? 0).toString());
 
     final barbers = [...List<String>.from((_config['barbers'] as List?) ?? []), 'Any Available Barber'];
@@ -738,7 +748,8 @@ class _AdminShellPageState extends State<AdminShellPage> {
       }
       final promoAmt = (_config['promoAmount'] as num?)?.toInt() ?? 10;
       final disc = (promo && hasCut && _config['promoEnabled'] == true) ? promoAmt : 0;
-      totalCtrl.text = (sum - disc).clamp(0, 9999).toString();
+      final extraFee = (int.tryParse(extraFeeCtrl.text.trim()) ?? 0).clamp(0, 10000);
+      totalCtrl.text = ((sum - disc).clamp(0, 9999) + extraFee).toString();
     }
 
     showModalBottomSheet(
@@ -820,6 +831,13 @@ class _AdminShellPageState extends State<AdminShellPage> {
                           recalc();
                         }),
                       ),
+                      TextField(
+                        controller: extraFeeCtrl,
+                        keyboardType: TextInputType.number,
+                        onChanged: (_) => recalc(),
+                        decoration: const InputDecoration(labelText: 'Tip / Extra Fee (\$)', border: OutlineInputBorder()),
+                      ),
+                      const SizedBox(height: 10),
                       TextField(controller: totalCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Total (\$)', border: OutlineInputBorder())),
                       const SizedBox(height: 10),
                       TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Notes', border: OutlineInputBorder())),
@@ -850,6 +868,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
                             'barber': selBarber,
                             'payment': selPay,
                             'services': chosenSvcs,
+                            'extraFee': (int.tryParse(extraFeeCtrl.text.trim()) ?? 0).clamp(0, 10000),
                             'total': int.tryParse(totalCtrl.text.trim()) ?? 0,
                             'promoApplied': promo,
                             'notes': notesCtrl.text.trim(),
